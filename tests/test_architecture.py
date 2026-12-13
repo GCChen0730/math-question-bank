@@ -112,7 +112,9 @@ def test_editor_identity_and_meta_preview_have_single_sources():
 def test_multimodal_ai_routes_use_shared_provider_resolvers():
     main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
     pipeline_source = (PROJECT_ROOT / "mathbank" / "document_pipeline.py").read_text(encoding="utf-8")
-    combined_source = main_source + "\n" + pipeline_source
+    ocr_service_source = (PROJECT_ROOT / "mathbank" / "ocr_service.py").read_text(encoding="utf-8")
+    tikz_compile_source = (PROJECT_ROOT / "mathbank" / "tikz_compile.py").read_text(encoding="utf-8")
+    combined_source = main_source + "\n" + pipeline_source + "\n" + ocr_service_source + "\n" + tikz_compile_source
 
     for legacy_helper in (
         "def ocr_via_siliconflow",
@@ -121,7 +123,7 @@ def test_multimodal_ai_routes_use_shared_provider_resolvers():
     ):
         assert legacy_helper not in combined_source
 
-    assert "def ocr_via_provider" in main_source
+    assert "def ocr_via_provider" in ocr_service_source
     assert "resolve_ocr_provider(engine)" in main_source
     assert "resolve_ocr_provider(prefer_engine)" in pipeline_source
     module = ast.parse(pipeline_source)
@@ -131,7 +133,7 @@ def test_multimodal_ai_routes_use_shared_provider_resolvers():
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     assert "resolve_ocr_provider" in calls
     assert "resolve_ocr_fallbacks" not in calls, "PDF retries must not expand across providers"
-    assert main_source.count("resolve_draw_provider(prefer_draw)") == 2
+    assert combined_source.count("resolve_draw_provider(prefer_draw)") == 2
 
 
 def test_all_text_ai_routes_parse_models_with_the_shared_effort_rules():
