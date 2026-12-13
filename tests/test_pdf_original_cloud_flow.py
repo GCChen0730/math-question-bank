@@ -186,10 +186,11 @@ def test_cloud_pdf_functions_allow_only_reviewed_increments_over_original_ast(fu
         source = None
         node = _deprefix_host(_load_function(PIPELINE_MODULE, function))
     else:
-        source = (ROOT / "main.py").read_text(encoding="utf-8")
-        node = next(item for item in ast.parse(source).body
-                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and item.name == function)
+        # parse_paper_text_internal / post_process_pdf_parsed_questions /
+        # parse_page_range moved verbatim into the pipeline module; their
+        # reviewed source and AST digests are unchanged.
+        source = PIPELINE_MODULE.read_text(encoding="utf-8")
+        node = _load_function(PIPELINE_MODULE, function)
     original_source, original_ast = FUNCTION_HASHES[function]
     if function == "parse_page_range":
         assert hashlib.sha256(ast.get_source_segment(source, node).encode()).hexdigest() == original_source

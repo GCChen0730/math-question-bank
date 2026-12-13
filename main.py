@@ -73,6 +73,81 @@ from mathbank.database import (
 from mathbank.sub_knowledge import detect_curriculum_version, normalize_sub_knowledge
 from mathbank import document_pipeline, paper_selection_pipeline, question_write
 from mathbank.fillin import normalize_fillin_macro  # noqa: F401  (兼容内部工具与 host.* 晚绑定)
+def extract_title_from_latex(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    return _dp.extract_title_from_latex(*args, **kwargs)
+
+
+def find_source_page_by_overlap(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    return _dp.find_source_page_by_overlap(*args, **kwargs)
+
+
+def ocr_pdf_page_image(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    _dp.ocr_via_provider = ocr_via_provider
+    _dp.os = os
+    _dp.resolve_ocr_provider = resolve_ocr_provider
+    return _dp.ocr_pdf_page_image(*args, **kwargs)
+
+
+from mathbank.document_pipeline import parse_page_range  # noqa: F401  (re-export: 兼容 monkeypatch main.X / host.X)
+def parse_paper_text_internal(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    _dp.PAPER_SPLIT_TIMEOUT_SECONDS = PAPER_SPLIT_TIMEOUT_SECONDS
+    _dp.apply_model_thinking_policy = apply_model_thinking_policy
+    _dp.bind_ai_knowledge_catalog = bind_ai_knowledge_catalog
+    _dp.build_pdf_parse_system_prompt = build_pdf_parse_system_prompt
+    _dp.copy = copy
+    _dp.get_current_curriculum = get_current_curriculum
+    _dp.load_ai_knowledge_catalog = load_ai_knowledge_catalog
+    _dp.normalize_question_math_markdown = normalize_question_math_markdown
+    _dp.os = os
+    _dp.parse_paper_completion = parse_paper_completion
+    _dp.post_chat_completion = post_chat_completion
+    _dp.request_pdf_paper_completion = request_pdf_paper_completion
+    _dp.resolve_text_provider = resolve_text_provider
+    return _dp.parse_paper_text_internal(*args, **kwargs)
+
+
+def post_process_pdf_parsed_questions(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    _dp.TMP_UPLOAD_DIR = TMP_UPLOAD_DIR
+    _dp.UPLOAD_DIR_REL = UPLOAD_DIR_REL
+    _dp.annotate_ai_knowledge_points = annotate_ai_knowledge_points
+    _dp.embedded_question_assets = embedded_question_assets
+    _dp.load_ai_knowledge_catalog = load_ai_knowledge_catalog
+    _dp.normalize_fillin_macro = normalize_fillin_macro
+    _dp.normalize_source_fillin = normalize_source_fillin
+    return _dp.post_process_pdf_parsed_questions(*args, **kwargs)
+
+
+def process_ocr_illustrations(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    _dp.normalize_table_math_wrappers = normalize_table_math_wrappers
+    return _dp.process_ocr_illustrations(*args, **kwargs)
+
+
+def validate_import_knowledge(*args, **kwargs):
+    # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
+    # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
+    from mathbank import document_pipeline as _dp
+    _dp.normalize_import_classifications = normalize_import_classifications
+    return _dp.validate_import_knowledge(*args, **kwargs)
+
+
 from mathbank.question_reads import find_association_candidates, question_summary_load_options
 from mathbank.question_delete_api import create_question_delete_router
 from mathbank.question_queries import QuestionReadSnapshot, page_questions
@@ -4247,115 +4322,8 @@ def upload_batch_images(files: List[UploadFile] = File(...)):
         )
 
 
-def parse_paper_text_internal(
-    latex_content: str,
-    generate_answers_bool: bool,
-    *,
-    diagnostics: dict | None = None,
-    preserve_source_answers: bool = False,
-    pdf_retry: bool = False,
-    pdf_max_attempts: int = 2,
-    check_cancelled=lambda: None,
-    report_attempt=lambda _event: None,
-    connection_retry: bool = True,
-    model_config: str = "",
-) -> list:
-    """内部通用函数：调用选定的 LLM 接口，将 LaTeX 试卷内容解析拆分为结构化 JSON 卡片"""
-    check_cancelled()
-    parse_model = model_config or os.getenv("PREFER_PARSE_MODEL") or os.getenv("DEEPSEEK_PARSE_MODEL", "deepseek-flash")
-    provider = resolve_text_provider(parse_model)
-    api_key = provider.api_key
-    api_base = provider.api_base
-    model_name = provider.model_name
-    provider_name = provider.provider_label
-
-    if not api_key:
-        raise ValueError(f"未配置对应的 API Key ({provider.credential_label})，无法智能拆解试卷！请在工作台右上角设置面板进行配置。")
-
-    curriculum = copy.deepcopy(get_current_curriculum())
-    knowledge_catalog = copy.deepcopy(load_ai_knowledge_catalog())
-    system_instructions = build_pdf_parse_system_prompt(
-        curriculum, generate_answers_bool, knowledge_catalog
-    )
-
-    max_output_tokens = 65536
-
-    data = {
-        "model": model_name,
-        "messages": [
-            {"role": "system", "content": system_instructions},
-            {"role": "user", "content": latex_content}
-        ],
-        "response_format": {
-            "type": "json_object"
-        },
-        "temperature": 0.2,
-        "max_tokens": max_output_tokens
-    }
-    
-    data = apply_model_thinking_policy(
-        data,
-        provider=provider,
-        task="parse",
-    )
-    
-    if pdf_retry:
-        parsed_questions = request_pdf_paper_completion(
-            provider, data, post=post_chat_completion,
-            raw_markdown="" if preserve_source_answers else latex_content,
-            diagnostics=diagnostics, max_attempts=pdf_max_attempts,
-            check_cancelled=check_cancelled, report_attempt=report_attempt,
-        )
-    else:
-        check_cancelled()
-        transport_kwargs = ({"retry_connection": False, "allow_redirects": False}
-                            if not connection_retry else {})
-        response = post_chat_completion(
-            provider,
-            data,
-            timeout=PAPER_SPLIT_TIMEOUT_SECONDS,
-            provider_name=provider_name,
-            **transport_kwargs,
-        )
-        check_cancelled()
-        parsed_questions = parse_paper_completion(
-            response.json(),
-            raw_markdown="" if preserve_source_answers else latex_content,
-            diagnostics=diagnostics,
-        )
-    for question in parsed_questions:
-        bind_ai_knowledge_catalog(question, knowledge_catalog)
-    if preserve_source_answers:
-        validate_import_knowledge(parsed_questions, curriculum, diagnostics=diagnostics)
-        # Compare the original response before answer filtering or formula edits.
-        return parsed_questions
-
-    validate_import_knowledge(parsed_questions, curriculum, diagnostics=diagnostics)
-
-    # 强制进行静默净化：若未勾选自动生成答案，则对于没有带有 [EXTRACTED_ORIGINAL] 的解析和解答，将其强行抹平为空。
-    for q in parsed_questions:
-        ans = q.get("answer_markdown", "")
-        if not ans:
-            q["answer_markdown"] = ""
-        elif not generate_answers_bool:
-            if "[EXTRACTED_ORIGINAL]" in ans:
-                q["answer_markdown"] = ans.replace("[EXTRACTED_ORIGINAL]", "").strip()
-            else:
-                q["answer_markdown"] = ""
-        else:
-            q["answer_markdown"] = ans.replace("[EXTRACTED_ORIGINAL]", "").strip()
-
-        for field in ("content", "answer_markdown"):
-            value = q.get(field, "")
-            if isinstance(value, str) and value:
-                q[field] = normalize_question_math_markdown(value)
-        
-    return parsed_questions
 
 
-def validate_import_knowledge(questions: list[dict], curriculum: dict, *, diagnostics=None) -> None:
-    """Preserve imported source bodies while flagging uncertain placement."""
-    normalize_import_classifications(questions, curriculum, diagnostics)
 
 
 @app.post("/api/ai/parse-paper")
@@ -4755,118 +4723,14 @@ def _manual_crop_pdf_impl(payload, project_id=None):
         )
 
 
-def extract_title_from_latex(latex: str) -> str:
-    """从 LaTeX 源码中尝试自动提取试卷标题"""
-    if not latex:
-        return ""
-    import re
-    
-    def clean_latex(txt: str) -> str:
-        # 移除字体大小命令等
-        txt = re.sub(r'\\(large|Large|LARGE|huge|Huge|small|bf|bfseries|it|itshape|sf|tt|heiti|kaishu|fangsong|songti)', '', txt)
-        # 解包 textbf 等
-        txt = re.sub(r'\\text(bf|it|sf|tt)?\s*\{([^}]+)\}', r'\2', txt)
-        txt = txt.replace('{', '').replace('}', '').replace('\\\\', '\n').strip()
-        lines = [line.strip() for line in txt.split('\n') if line.strip()]
-        if lines:
-            return lines[0][:60]
-        return ""
-
-    # 1. 尝试匹配 \title{...}
-    match = re.search(r'\\title\s*\{([^}]+)\}', latex)
-    if match:
-        cleaned = clean_latex(match.group(1))
-        if cleaned:
-            return cleaned
-            
-    # 2. 尝试匹配 \chead{...}
-    match = re.search(r'\\chead\s*\{([^}]+)\}', latex)
-    if match:
-        cleaned = clean_latex(match.group(1))
-        if cleaned and "页" not in cleaned and "绝密" not in cleaned:
-            return cleaned
-            
-    # 3. 尝试匹配 \begin{center} ... \end{center} 头部区域
-    top_part = latex[:1500]
-    match = re.search(r'\\begin\s*\{center\}([\s\S]*?)\\end\s*\{center\}', top_part)
-    if match:
-        cleaned = clean_latex(match.group(1))
-        if cleaned:
-            return cleaned
-            
-    return ""
 
 
 # ----------------- PDF Import & AI Parsing Backend Logic -----------------
 
-def ocr_pdf_page_image(image_path: str, *, check_cancelled=lambda: None,
-                       report_attempt=lambda _event: None, page_index: int = None, on_response=None) -> str:
-    """PDF pages share the configured provider's bounded retry budget."""
-    check_cancelled()
-    prefer_engine = os.getenv("OCR_PREFER_ENGINE", "siliconflow")
-    provider = resolve_ocr_provider(prefer_engine)
-    if not provider.api_key or not provider.chat_completions_url:
-        raise ValueError("PDF 页面识别所用的识图服务未配置，请在系统设置中配置所选平台。")
-    return ocr_via_provider(image_path, provider, pdf_page=True, check_cancelled=check_cancelled,
-                            report_attempt=report_attempt, page_index=page_index,
-                            **({"on_response": on_response} if on_response is not None else {}))
 
 
-def process_ocr_illustrations(text: str) -> str:
-    """(已关闭 AI 自动插图裁剪) 仅进行安全标签清洗，擦除任何潜在的视觉定位标签或 box 坐标标记，返回纯净 OCR 结果"""
-    import re
-    if not text:
-        return text
-    
-    # 1. 擦除 Qwen 视觉定位标签: <|box_start|>(ymin,xmin,ymax,xmax)<|box_end|>
-    cleaned = re.sub(r"(?i)<\|box_start\|>.*?<\|box_end\|>", "", text)
-    
-    # 2. 擦除 ILLUSTRATION_BOX 标签: [ILLUSTRATION_BOX: ymin, xmin, ymax, xmax]
-    cleaned = re.sub(r"(?i)\[ILLUSTRATION_BOX:.*?\]", "", cleaned)
-    cleaned = re.sub(r"(?i)ILLUSTRATION_BOX\s*[:：\(（\[\s]*[^\]\)\n\r]+[\s\]\)]*", "", cleaned)
-    
-    return normalize_table_math_wrappers(cleaned).strip()
 
 
-def find_source_page_by_overlap(q_text: str, ocr_results: list) -> int:
-    """利用 3-shingle（三字符切片）特征重合度，计算题目最可能所属的 PDF 原始物理页码"""
-    if not q_text or not ocr_results:
-        return 0
-    
-    import re
-    def clean_for_compare(t: str) -> str:
-        # 仅保留中文字符、英文字母和数字，过滤掉干扰公式渲染的标点符号
-        return "".join(re.findall(r'[\u4e00-\u9fa5a-zA-Z0-9]', t))
-        
-    cleaned_q = clean_for_compare(q_text)
-    if not cleaned_q:
-        return 0
-        
-    best_page = 0
-    max_overlap = -1
-    
-    for idx, page_text in enumerate(ocr_results):
-        if not page_text:
-            continue
-        cleaned_page = clean_for_compare(page_text)
-        
-        # 构建 3-shingle 切片集合
-        if len(cleaned_q) >= 3:
-            shingles_q = set(cleaned_q[i:i+3] for i in range(len(cleaned_q)-2))
-        else:
-            shingles_q = {cleaned_q}
-            
-        if len(cleaned_page) >= 3:
-            shingles_page = set(cleaned_page[i:i+3] for i in range(len(cleaned_page)-2))
-        else:
-            shingles_page = {cleaned_page}
-            
-        overlap = len(shingles_q.intersection(shingles_page))
-        if overlap > max_overlap:
-            max_overlap = overlap
-            best_page = idx
-            
-    return best_page
 
 @app.get("/api/paper/reference-exams")
 def paper_reference_exams(db: Session = Depends(get_db)):
@@ -4884,147 +4748,6 @@ def ai_select_paper(payload: dict, db: Session = Depends(get_db)):
     )
 
 
-def post_process_pdf_parsed_questions(parsed_questions: list, paper_title: str, task_id: str = None, ocr_results: list = None, *, source_body_preserved: bool = False, preserved_indices=None) -> list:
-    """PDF/Word 解析卡片后处理：修复图片路径并登记资产，保留正文中的图片锚点。
-
-    image_paths 负责资产生命周期，不能替代选项、表格或正文中的图片位置。
-    """
-    import re
-    import os
-    import glob
-    preserved = (set(range(len(parsed_questions))) if source_body_preserved else set(preserved_indices or ()))
-    if any(type(index) is not int or not 0 <= index < len(parsed_questions) for index in preserved):
-        raise ValueError("保真题目位置无效。")
-
-    # 0. 规范化所有拆解题目的填空下划线为 \fillin 宏
-    for index, q in enumerate(parsed_questions):
-        if q.get("content"):
-            q["content"] = (normalize_source_fillin(q["content"], normalize_fillin_macro)
-                            if index in preserved else normalize_fillin_macro(q["content"]))
-
-    # 1. 搜集该 PDF 任务在 tmp 文件夹中生成的所有物理裁剪图片，按生成时间（mtime）进行排序
-    task_crop_urls = []
-    if task_id:
-        crop_pattern = os.path.join(TMP_UPLOAD_DIR, f"pdf_crop_{task_id}_*.png")
-        crop_files = glob.glob(crop_pattern)
-        crop_files.sort(key=lambda x: os.path.getmtime(x))
-        task_crop_urls = [f"/{UPLOAD_DIR_REL}/tmp/{os.path.basename(f)}" for f in crop_files]
-        print(f"[PDF PostProcess] 发现任务 {task_id} 的实际裁剪图片 {len(task_crop_urls)} 张: {task_crop_urls}")
-
-    # 2. 顺序提取出所有题目中未成功解析的插图占位符（例如 图1.png, 图2.png, 图1, 图2 等，特征是不以 /static/ 开头的图片引用路径）
-    placeholders_in_order = []
-    placeholder_seen = set()
-    
-    # 匹配 Markdown 图片格式: ![alt](url)
-    md_pattern = r'!\[.*?\]\(([^)]+)\)'
-    # 匹配 LaTeX 图片格式: \includegraphics[...]{path}
-    latex_pattern = r'\\includegraphics(?:\[.*?\])?\{([^}]+)\}'
-    
-    for index, q in enumerate(parsed_questions):
-        if index in preserved:
-            continue
-        for field in ["content", "answer_markdown"]:
-            text_val = q.get(field, "")
-            if isinstance(text_val, str):
-                # 提取 Markdown 图片占位符
-                for m in re.finditer(md_pattern, text_val):
-                    url = m.group(1).strip()
-                    if url and not url.startswith("/static/") and url not in placeholder_seen:
-                        placeholder_seen.add(url)
-                        placeholders_in_order.append(url)
-                # 提取 LaTeX 图片占位符
-                for m in re.finditer(latex_pattern, text_val):
-                    url = m.group(1).strip()
-                    if url and not url.startswith("/static/") and url not in placeholder_seen:
-                        placeholder_seen.add(url)
-                        placeholders_in_order.append(url)
-
-    # 3. 建立占位符与物理裁剪图片路径的 1-to-1 映射关系
-    mapping = {}
-    for idx, ph in enumerate(placeholders_in_order):
-        if idx < len(task_crop_urls):
-            mapping[ph] = task_crop_urls[idx]
-    if mapping:
-        print(f"[PDF PostProcess] 成功建立占位符修复映射: {mapping}")
-
-    # 4. 对每个题目卡片进行字段修补、占位符替换与资源晋升准备
-    for index, q in enumerate(parsed_questions):
-        q["source"] = (q.get("source") or paper_title).strip()
-        
-        # 清理多余的双重转义 \n
-        if index not in preserved:
-            for field in ["content", "answer_markdown"]:
-                if field in q and isinstance(q[field], str):
-                    text = q[field]
-                    text = re.sub(r'\\n(?![a-zA-Z])', '\n', text)
-                    q[field] = text
-
-        # 智能替换 Markdown 和 LaTeX 字段中的图片占位符
-        for field in ["content", "answer_markdown"]:
-            if field in q and isinstance(q[field], str):
-                # 替换已建立映射的非标准路径
-                for ph, real_url in (() if index in preserved else mapping.items()):
-                    if ph in q[field]:
-                        q[field] = q[field].replace(ph, real_url)
-                        # 如果是 LaTeX 的 \includegraphics 语法，顺带转换为 Markdown 图片语法以供前端预览渲染
-                        latex_img_pattern = r'\\includegraphics(?:\[.*?\])?\{' + re.escape(real_url) + r'\}'
-                        q[field] = re.sub(latex_img_pattern, f'![插图]({real_url})', q[field])
-
-        # 寻找本题正文中夹带的所有临时图片 URL (注意：UUID 中含有 -，所以 regex 必须支持 [a-zA-Z0-9_-]+)
-        found_crops = {}
-        if index in preserved:
-            # Literal source examples are not live image references. The
-            # optimizer already conserves real anchors in both source fields.
-            for path in embedded_question_assets(q.get("content", ""), q.get("answer_markdown", "")):
-                if "/tmp/" in path:
-                    found_crops[path] = None
-        else:
-            for field in ["content", "answer_markdown"]:
-                if field in q and isinstance(q[field], str):
-                    for match in re.finditer(r'/static/(?:uploads|test_uploads)/tmp/[a-zA-Z0-9_.-]+', q[field]):
-                        found_crops[match.group(0)] = None
-                    
-        # 顺带检查 referenced_images 属性并应用修复映射
-        ref_imgs = [] if index in preserved else q.get("referenced_images", [])
-        for ref in ref_imgs:
-            mapped_ref = mapping.get(ref, ref)
-            if "/tmp/" in mapped_ref:
-                filename = os.path.basename(mapped_ref)
-                found_crops[f"/{UPLOAD_DIR_REL}/tmp/{filename}"] = None
-                
-        # 按正文、解答、补充引用的首次出现顺序登记，不能用无序集合打乱图片。
-        q["image_paths"] = list(found_crops)
-
-    # 5. 极致兜底机制：如果大模型在拆题时完全删除了图片占位标记或路径，导致最终题目关联的图片为空，
-    # 我们利用 3-shingle 文本重合度，将原始 PDF 物理页面产生的物理插图自动关联绑定回拆分出的题目！
-    if ocr_results and task_id and len(preserved) < len(parsed_questions):
-        page_crops = {}
-        for p_idx, page_text in enumerate(ocr_results):
-            # 获取当前页生成的所有 pdf_crop_ 临时文件 URL
-            urls_on_page = re.findall(r'/static/uploads(?:_test|/test_uploads|/uploads)?/tmp/pdf_crop_[a-zA-Z0-9_-]+\.png', page_text or "")
-            page_crops[p_idx] = list(dict.fromkeys(urls_on_page))
-            
-        print(f"[PDF PostProcess Failsafe] 每页识别到的插图关系: {page_crops}")
-        
-        for index, q in enumerate(parsed_questions):
-            if index in preserved:
-                continue
-            if not q.get("image_paths"):
-                p_source = find_source_page_by_overlap(q.get("content", ""), ocr_results)
-                crops = page_crops.get(p_source, [])
-                if crops:
-                    q["image_paths"] = crops
-                    print(f"[PDF PostProcess Failsafe] 成功通过重合度，将第 {p_source + 1} 页的插图 {crops} 兜底分配给题目: {q.get('content')[:40]}...")
-
-    # Keep image markup in place. The preview already skips thumbnails for images
-    # rendered in Markdown; stripping markup here empties image-only choices and
-    # destroys the relationship between an option label and its graph.
-    knowledge_catalog = (load_ai_knowledge_catalog() if any(
-        not hasattr(question.get("knowledge_points"), "catalog") for question in parsed_questions) else [])
-    for question in parsed_questions:
-        if "knowledge_points" in question:
-            annotate_ai_knowledge_points(question, knowledge_catalog)
-    return parsed_questions
 
 
 def _can_resume_cloud_pdf_partial(task_id, task):
@@ -5108,45 +4831,6 @@ def run_pdf_parsing_task(
     )
 
 
-def parse_page_range(range_str: str, total_pages: int) -> list:
-    """
-    解析用户输入的页码范围字符串（1-indexed），转换为包含 0-indexed 页面索引的列表。
-    支持格式如 "1-5", "1,3,5", "1-3,5,7-9"。
-    """
-    if total_pages <= 0:
-        raise ValueError("PDF 没有有效页面。")
-    if not range_str or not range_str.strip():
-        return list(range(total_pages))
-
-    pages = set()
-    parts = str(range_str).replace(" ", "").split(",")
-    for part in parts:
-        if not part:
-            raise ValueError("页码范围格式无效。")
-        if "-" in part:
-            sub_parts = part.split("-")
-            if len(sub_parts) != 2:
-                raise ValueError("页码范围格式无效。")
-            try:
-                start = int(sub_parts[0])
-                end = int(sub_parts[1])
-            except ValueError as exc:
-                raise ValueError("页码范围必须使用数字。") from exc
-            if start < 1 or end < start or end > total_pages:
-                raise ValueError(f"页码范围必须位于 1 到 {total_pages}。")
-            pages.update(range(start - 1, end))
-        else:
-            try:
-                page_number = int(part)
-            except ValueError as exc:
-                raise ValueError("页码范围必须使用数字。") from exc
-            if page_number < 1 or page_number > total_pages:
-                raise ValueError(f"页码范围必须位于 1 到 {total_pages}。")
-            pages.add(page_number - 1)
-
-    if not pages:
-        raise ValueError("页码范围不能为空。")
-    return sorted(pages)
 
 
 # ----------------- PDF Upload & Task Routing Endpoints -----------------

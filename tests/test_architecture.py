@@ -111,18 +111,20 @@ def test_editor_identity_and_meta_preview_have_single_sources():
 
 def test_multimodal_ai_routes_use_shared_provider_resolvers():
     main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
+    pipeline_source = (PROJECT_ROOT / "mathbank" / "document_pipeline.py").read_text(encoding="utf-8")
+    combined_source = main_source + "\n" + pipeline_source
 
     for legacy_helper in (
         "def ocr_via_siliconflow",
         "def ocr_via_ali_bailian",
         "def ocr_via_zhongzhan",
     ):
-        assert legacy_helper not in main_source
+        assert legacy_helper not in combined_source
 
     assert "def ocr_via_provider" in main_source
     assert "resolve_ocr_provider(engine)" in main_source
-    assert "resolve_ocr_provider(prefer_engine)" in main_source
-    module = ast.parse(main_source)
+    assert "resolve_ocr_provider(prefer_engine)" in pipeline_source
+    module = ast.parse(pipeline_source)
     pdf_ocr = next(node for node in module.body if isinstance(node, ast.FunctionDef)
                    and node.name == "ocr_pdf_page_image")
     calls = {node.func.id for node in ast.walk(pdf_ocr)
@@ -193,7 +195,7 @@ def test_paper_parsers_use_defensive_ai_json_parser():
         return called
 
     for path, handler in (
-        (PROJECT_ROOT / "main.py", "parse_paper_text_internal"),
+        (PROJECT_ROOT / "mathbank" / "document_pipeline.py", "parse_paper_text_internal"),
         (PROJECT_ROOT / "mathbank" / "document_pipeline.py", "ai_parse_paper"),
     ):
         assert "parse_paper_completion" in called_functions(path, handler)
