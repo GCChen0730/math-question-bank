@@ -420,7 +420,6 @@ _METADATA_SAVE_LOCK = threading.Lock()
 # exercise the lock helper directly instead of holding the production lock.
 startup.bind_host(sys.modules[__name__])
 startup.early_bootstrap()
-init_db()
 
 
 def _report_database_export_error(exc: Exception, operation: str) -> None:
