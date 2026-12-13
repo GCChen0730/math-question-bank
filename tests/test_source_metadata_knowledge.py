@@ -32,13 +32,9 @@ def offline(monkeypatch):
 
 @pytest.fixture
 def normalizer():
-    # Exercise the real formatter without importing a service or live database.
-    tree = ast.parse((Path(__file__).parents[1] / "main.py").read_text())
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                    and node.name == "normalize_fillin_macro")
-    namespace = {"re": re}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), "main.py", "exec"), namespace)
-    return namespace["normalize_fillin_macro"]
+    # Exercise the shared fillin module directly; no service/DB import needed.
+    from mathbank.fillin import normalize_fillin_macro
+    return normalize_fillin_macro
 
 
 def point(evidence, source="content", **changes):
