@@ -14,12 +14,17 @@ INDEX_PATH = STATIC_DIR / "index.html"
 CSS_PATH = STATIC_DIR / "css" / "app.css"
 JS_FILES = tuple(
     STATIC_JS_DIR / name
-    for name in ("api.js", "editor.js", "ocr.js", "import.js", "paper.js")
+    for name in ("api.js", "editor.js", "editor-sidebar-autocomplete.js", "ocr.js", "import.js", "paper.js")
 )
 
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
+
+
+def _read_editor() -> str:
+    return (_read(STATIC_JS_DIR / "editor.js") + "\n"
+            + _read(STATIC_JS_DIR / "editor-sidebar-autocomplete.js"))
 
 
 class _ElementIndex(HTMLParser):
@@ -45,6 +50,7 @@ def test_mobile_viewport_and_frontend_script_order_are_preserved():
     expected_order = (
         "/static/js/api.js",
         "/static/js/editor.js",
+        "/static/js/editor-sidebar-autocomplete.js",
         "/static/js/ocr.js",
         "/static/js/import.js",
         "/static/js/document-import-session.js",
@@ -60,7 +66,7 @@ def test_mobile_viewport_and_frontend_script_order_are_preserved():
 
 
 def test_editor_preview_converts_exam_zh_paren_after_protecting_math_blocks():
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     css_source = _read(CSS_PATH)
 
     helper_start = editor_source.index("function transformExamZhParenForPreview(text)")
@@ -116,7 +122,7 @@ if (similarlyNamed !== String.raw`\parent`) {
 
 
 def test_editor_preview_repairs_naked_math_without_touching_existing_blocks():
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     helper_start = editor_source.index("function normalizeNakedMathForPreview(text)")
     helper_marker = "window.normalizeNakedMathForPreview = normalizeNakedMathForPreview;"
     helper_end = editor_source.index(helper_marker, helper_start) + len(helper_marker)
@@ -183,7 +189,7 @@ if (rendered.includes(String.raw`$\paren$`) || rendered.includes(String.raw`\bol
 
 
 def test_editor_preview_restores_adjacent_math_without_splitting_fillin_lines():
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     helper_start = editor_source.index("function transformFillinMacro(clean)")
     helper_marker = "window.preprocessFormulaForKaTeX = preprocessFormulaForKaTeX;"
     helper_end = editor_source.index(helper_marker, helper_start) + len(helper_marker)
@@ -262,7 +268,7 @@ if (window.preprocessFormulaForKaTeX(multilineSource) !== multilineSource) {
 
 
 def test_shared_question_preview_pipeline_renders_fillin_through_local_preprocessor():
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     helper_start = editor_source.index("function transformFillinMacro(clean)")
     helper_marker = "window.renderQuestionPreviewContent = renderQuestionPreviewContent;"
     helper_end = editor_source.index(helper_marker, helper_start) + len(helper_marker)
@@ -637,7 +643,7 @@ def test_bottom_left_figure_layout_runs_across_state_and_both_previews():
     api_end = api_source.index(api_end_marker, api_start) + len(api_end_marker)
     layout_state_source = api_source[api_start:api_end]
 
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     assert "['right', 'bottom_left', 'center', 'bottom_right'].includes(figureAlign)" in editor_source
     assert "['right', 'bottom_left', 'center', 'bottom_right'].includes(value)" in editor_source
 
@@ -1284,7 +1290,7 @@ def test_ai_classification_requires_manual_single_or_multi_choice_confirmation()
 
 def test_modal_manager_traps_focus_handles_escape_and_restores_focus():
     api_source = _read(STATIC_JS_DIR / "api.js")
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     import_source = _read(STATIC_JS_DIR / "import.js")
     ocr_source = _read(STATIC_JS_DIR / "ocr.js")
     paper_source = _read(STATIC_JS_DIR / "paper.js")
@@ -1414,7 +1420,7 @@ def test_dashboard_workspace_reuses_read_only_metrics_and_existing_workflows():
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
     dashboard_source = _read(STATIC_JS_DIR / "dashboard.js")
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     workspace_source = _read(STATIC_JS_DIR / "workspace.js")
 
     for element_id in (
@@ -1680,7 +1686,7 @@ def test_bank_browser_uses_detail_first_layout_and_card_based_editor_dialog():
     elements = _index_elements()
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     import_source = _read(STATIC_JS_DIR / "import.js")
 
     for element_id in (
@@ -1878,7 +1884,7 @@ def test_paper_question_answers_are_collapsible_and_loaded_on_demand():
 def test_final_ui_polish_shares_rhythm_feedback_and_dark_surfaces():
     css_source = _read(CSS_PATH)
     index_source = _read(INDEX_PATH)
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     paper_source = _read(STATIC_JS_DIR / "paper.js")
     rendered_sources = "\n".join((index_source, editor_source, paper_source))
 
@@ -1912,7 +1918,7 @@ def test_reduced_motion_dark_contrast_and_busy_feedback_are_explicit():
     css_source = _read(CSS_PATH)
     index_source = _read(INDEX_PATH)
     api_source = _read(STATIC_JS_DIR / "api.js")
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
 
     assert "@media (prefers-reduced-motion: reduce)" in css_source
     assert "animation-duration: 0.01ms !important" in css_source
@@ -1946,7 +1952,7 @@ def test_reduced_motion_dark_contrast_and_busy_feedback_are_explicit():
 
 
 def test_sidebar_uses_server_pagination_and_latest_request_wins():
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = _read_editor()
     import_source = _read(STATIC_JS_DIR / "import.js")
     load_start = editor_source.index("function loadQuestions(retryCount = 0)")
     load_end = editor_source.index("//       SIDEBAR PAGINATION SYSTEM HELPERS", load_start)
