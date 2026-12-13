@@ -24,7 +24,7 @@ from mathbank.task_manager import TaskCancelled
 @pytest.fixture
 def isolated_parser():
     # Do not import main, initialize its DB, read settings, or start its server.
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "main.py").read_text())
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "mathbank" / "document_pipeline.py").read_text())
     parser = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                   and node.name == "parse_paper_text_internal")
     code = ast.Module(body=[ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0),

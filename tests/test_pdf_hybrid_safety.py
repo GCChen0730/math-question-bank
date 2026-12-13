@@ -264,8 +264,16 @@ def test_pdf_task_completion_executed_tail_preserves_partial_flag_and_notice(
     import ast
     from pathlib import Path
     from types import SimpleNamespace
-    tree=ast.parse((Path(__file__).resolve().parents[1]/'main.py').read_text())
+    tree=ast.parse((Path(__file__).resolve().parents[1]/'mathbank'/'document_pipeline.py').read_text())
     function=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='run_pdf_parsing_task')
+    # The coordinator moved out of main.py and reaches main globals through the
+    # live ``host`` module; undo that mechanical prefix before executing the tail.
+    class _Unwrap(ast.NodeTransformer):
+        def visit_Attribute(self, item):
+            if isinstance(item.value, ast.Name) and item.value.id == 'host':
+                return ast.Name(id=item.attr, ctx=ast.Load())
+            return self.generic_visit(item)
+    function=_Unwrap().visit(function)
     completion=next(node for node in ast.walk(function) if isinstance(node,ast.Call)
         and isinstance(node.func,ast.Attribute) and node.func.attr=='complete'
         and isinstance(node.func.value,ast.Name) and node.func.value.id=='DOCUMENT_TASKS'
