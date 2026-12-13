@@ -43,6 +43,29 @@ FUNCTION_HASHES = {
 # upstream digest above remains fixed for provenance.
 PDF_WORKFLOW_AST = "eac2053aa39419305dd9f1e42e738dad102d8e07c2a44364a7989b689710d8c3"
 
+# The coordinator moved verbatim out of main.py; it reads main globals through a
+# live ``host`` module.  Undo that mechanical prefix before AST comparison so the
+# reviewed upstream digest above still pins the exact same statements.
+PIPELINE_MODULE = ROOT / "mathbank" / "document_pipeline.py"
+
+
+def _load_function(path, name):
+    function = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
+                    if isinstance(node, ast.FunctionDef) and node.name == name)
+    return function
+
+
+def _deprefix_host(node):
+    node = deepcopy(node)
+    if node.args.args and node.args.args[0].arg == "host":
+        node.args.args = node.args.args[1:]
+    class _Unwrap(ast.NodeTransformer):
+        def visit_Attribute(self, item):
+            if isinstance(item.value, ast.Name) and item.value.id == "host":
+                return ast.Name(id=item.attr, ctx=ast.Load())
+            return self.generic_visit(item)
+    return _Unwrap().visit(node)
+
 
 def _ast_key(node):
     """Serialize semantic fields consistently on Python 3.10 through 3.14.
@@ -159,10 +182,14 @@ for question in parsed_questions:
 
 @pytest.mark.parametrize("function", FUNCTION_HASHES)
 def test_cloud_pdf_functions_allow_only_reviewed_increments_over_original_ast(function):
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
-    functions = {node.name: node for node in ast.parse(source).body
-                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    node = functions[function]
+    if function == "run_pdf_parsing_task":
+        source = None
+        node = _deprefix_host(_load_function(PIPELINE_MODULE, function))
+    else:
+        source = (ROOT / "main.py").read_text(encoding="utf-8")
+        node = next(item for item in ast.parse(source).body
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and item.name == function)
     original_source, original_ast = FUNCTION_HASHES[function]
     if function == "parse_page_range":
         assert hashlib.sha256(ast.get_source_segment(source, node).encode()).hexdigest() == original_source
@@ -172,10 +199,9 @@ def test_cloud_pdf_functions_allow_only_reviewed_increments_over_original_ast(fu
 
 
 def test_original_processor_has_no_new_local_draft_or_parallel_rules():
-    source = (ROOT / "main.py").read_text(encoding="utf-8")
-    function = next(node for node in ast.parse(source).body
-                    if isinstance(node, ast.FunctionDef) and node.name == "run_pdf_parsing_task")
-    body = ast.get_source_segment(source, function)
+    function = _load_function(PIPELINE_MODULE, "run_pdf_parsing_task")
+    source = PIPELINE_MODULE.read_text(encoding="utf-8")
+    body = ast.get_source_segment(source, function).replace("host.", "")
     for name in ("execute_legacy_pdf_parse", "execute_pdf_local_draft", "structured_fragments",
                  "PdfFigurePipeline", "run_pdf_pipeline", "run_project_legacy_parse",
                  "request_pdf_parallel_split", "request_pdf_full_context_split"):
@@ -185,7 +211,7 @@ def test_original_processor_has_no_new_local_draft_or_parallel_rules():
     assert "verify_pdf_source_suspicions" in body
     # The upstream source retained proven native/transcript metadata routing;
     # forcing every plan to full-body API would be another behavioral change.
-    assert 'pdf_plan["mode"] in {"hybrid", "whole_metadata"}' in body
+    assert "pdf_plan['mode'] in {'hybrid', 'whole_metadata'}" in body
     assert 'max_workers=min(len(pages_requiring_ocr), PDF_OCR_CAPACITY.total)' in body
     assert "iter_pdf_page_requests(" in body
     assert "PDF_OCR_CAPACITY.page_slot(input_bytes, check_cancelled=check_request_cancelled)" in body

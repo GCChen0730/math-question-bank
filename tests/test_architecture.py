@@ -182,11 +182,21 @@ def test_paper_parsers_use_defensive_ai_json_parser():
     def called_functions(path, name):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
-        return {node.func.id for node in ast.walk(function)
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        called = set()
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Name):
+                called.add(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                called.add(node.func.attr)
+        return called
 
-    for handler in ("parse_paper_text_internal", "ai_parse_paper"):
-        assert "parse_paper_completion" in called_functions(PROJECT_ROOT / "main.py", handler)
+    for path, handler in (
+        (PROJECT_ROOT / "main.py", "parse_paper_text_internal"),
+        (PROJECT_ROOT / "mathbank" / "document_pipeline.py", "ai_parse_paper"),
+    ):
+        assert "parse_paper_completion" in called_functions(path, handler)
     assert "parse_ai_json" in called_functions(
         PROJECT_ROOT / "mathbank" / "paper_parse.py", "parse_paper_completion"
     )
