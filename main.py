@@ -73,6 +73,10 @@ from mathbank.database import (
 from mathbank.sub_knowledge import detect_curriculum_version, normalize_sub_knowledge
 from mathbank import document_pipeline, paper_selection_pipeline, question_write
 from mathbank import question_assets, question_duplicate_service
+from mathbank import library_transfer_api
+from mathbank import latex_diagnostics
+from mathbank import paper_helper
+from mathbank import startup
 from mathbank import document_pipeline
 from mathbank import metadata_config
 from mathbank import system_service
@@ -432,73 +436,12 @@ DATABASE_EXPORT_QUEUE = DatabaseExportQueue(
 )
 
 
-def schedule_database_export(
-    background_tasks: BackgroundTasks, *, operation: str
-) -> None:
-    """Best-effort export scheduling after a database transaction commits."""
-
-    def run_export_safely() -> None:
-        try:
-            if IS_TESTING:
-                # Isolated API tests finish their export before disposing the
-                # request's in-memory database; production uses one worker.
-                export_database_to_files()
-            else:
-                DATABASE_EXPORT_QUEUE.request(operation=operation)
-        except Exception as exc:
-            print(
-                f"[Database Export] Post-commit export failed for {operation} "
-                f"(type={type(exc).__name__}); the next write/startup export can retry."
-            )
-
-    try:
-        background_tasks.add_task(run_export_safely)
-    except Exception as exc:
-        print(
-            f"[Database Export] Post-commit scheduling failed for {operation} "
-            f"(type={type(exc).__name__}); the next write/startup export can retry."
-        )
+def schedule_database_export(background_tasks: BackgroundTasks, *, operation: str) -> None:
+    return startup.schedule_database_export(sys.modules[__name__], background_tasks, operation=operation)
 
 
-def schedule_question_fingerprint_retry(
-    background_tasks: BackgroundTasks,
-    *,
-    question_id: int,
-    operation: str,
-) -> None:
-    def retry_safely() -> None:
-        from mathbank.database import SessionLocal
-
-        retry_db = SessionLocal()
-        try:
-            question = retry_db.query(Question).filter(Question.id == question_id).first()
-            if question is None:
-                return
-            fingerprint = fingerprint_for_question(
-                question,
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            )
-            upsert_question_fingerprint(retry_db, question, fingerprint)
-            retry_db.commit()
-        except Exception as exc:
-            retry_db.rollback()
-            print(
-                f"[Duplicate Index] Post-commit retry failed for {operation} "
-                f"(question_id={question_id}, type={type(exc).__name__}); "
-                "startup backfill will retry."
-            )
-        finally:
-            retry_db.close()
-
-    try:
-        background_tasks.add_task(retry_safely)
-    except Exception as exc:
-        print(
-            f"[Duplicate Index] Retry scheduling failed for {operation} "
-            f"(question_id={question_id}, type={type(exc).__name__}); "
-            "startup backfill will retry."
-        )
+def schedule_question_fingerprint_retry(background_tasks: BackgroundTasks, *, question_id: int, operation: str) -> None:
+    return startup.schedule_question_fingerprint_retry(sys.modules[__name__], background_tasks, question_id=question_id, operation=operation)
 
 
 def print_startup_diagnostics():
@@ -630,17 +573,7 @@ def api_heartbeat():
     return {"status": "success", "timestamp": LAST_ACTIVE_TIME}
 
 def watchdog_loop():
-    global LAST_ACTIVE_TIME
-    # 1小时闲置超时 (3600秒)
-    TIMEOUT_LIMIT = 3600
-    while True:
-        time.sleep(15) # 每 15 秒轻量巡检一次
-        elapsed = time.time() - LAST_ACTIVE_TIME
-        if elapsed > TIMEOUT_LIMIT:
-            print(f"[Watchdog] 检测到网页已关闭且超过 1 小时无任何动作 (已静默 {int(elapsed)} 秒)，正在自动安全关闭题库程序...")
-            # 进程内触发 SIGINT，让 uvicorn 执行正常 lifespan 关闭。
-            signal.raise_signal(signal.SIGINT)
-            break
+    return startup.watchdog_loop(sys.modules[__name__])
 
 # 启动看门狗后台守护线程 (daemon=True 确保主线程消亡时其也随之释放)
 # threading.Thread(target=watchdog_loop, daemon=True).start()
@@ -648,123 +581,13 @@ def watchdog_loop():
 # ----------------- 启动自愈：后台静默清理孤儿临时图片 -----------------
 @serialize_asset_lifecycle
 def clean_orphaned_images():
-    """Retain unregistered images recoverably; old browser drafts remain usable."""
-    try:
-        from mathbank.database import SessionLocal, Question
-        db = SessionLocal()
-        try:
-            referenced_images = _referenced_question_assets(db)
-            # A seven-day project owns its page/figure caches independently of
-            # formal questions and the runtime task's shorter TTL.
-            if DOCUMENT_PROJECTS:
-                for url in DOCUMENT_PROJECTS.referenced_assets():
-                    referenced_images.add(resolve_upload_asset(url, uploads_dir=UPLOAD_DIR,
-                        url_prefix=UPLOAD_DIR_REL, require_file=False))
-                        
-            # 2. 遍历本地图片目录及 tmp 子目录
-            upload_dir = UPLOAD_DIR
-            if not os.path.exists(upload_dir):
-                return
-                
-            cleaned_count = 0
-            now = time.time()
-            one_hour_seconds = 3600
-            
-            # 清理 static/uploads/ 根目录下未引用的孤儿图片
-            for filename in os.listdir(upload_dir):
-                full_path = os.path.join(upload_dir, filename)
-                if os.path.isfile(full_path) and not filename.startswith("."):
-                    if Path(full_path).resolve() not in referenced_images:
-                        try:
-                            mtime = os.path.getmtime(full_path)
-                            if now - mtime > one_hour_seconds:
-                                cleaned_count += int(quarantine_asset(
-                                    f"/{UPLOAD_DIR_REL}/{filename}", uploads_dir=UPLOAD_DIR,
-                                    url_prefix=UPLOAD_DIR_REL, reason="startup-unregistered",
-                                ))
-                        except Exception:
-                            pass
-
-            # 清理 static/uploads/tmp/ 子目录下残留的所有旧拆卷/OCR临时切片图
-            tmp_dir = os.path.join(upload_dir, "tmp")
-            if os.path.exists(tmp_dir):
-                for filename in os.listdir(tmp_dir):
-                    full_path = os.path.join(tmp_dir, filename)
-                    if os.path.isfile(full_path) and not filename.startswith("."):
-                        if Path(full_path).resolve() not in referenced_images:
-                            try:
-                                mtime = os.path.getmtime(full_path)
-                                if now - mtime > 600:  # 超过 10 分钟未被使用的 tmp 切片立即清理
-                                    cleaned_count += int(quarantine_asset(
-                                        f"/{UPLOAD_DIR_REL}/tmp/{filename}", uploads_dir=UPLOAD_DIR,
-                                        url_prefix=UPLOAD_DIR_REL, reason="startup-temporary",
-                                    ))
-                            except Exception:
-                                pass
-                        
-            if cleaned_count > 0:
-                print(f"[Storage Retention] 已将 {cleaned_count} 个暂未登记图片移入可恢复保留区；原地址访问时自动恢复，未永久删除。")
-        finally:
-            db.close()
-    except Exception as e:
-        print(f"[Storage Cleanup Error] 执行静默图片净化时发生异常: {str(e)}")
+    return startup.clean_orphaned_images(sys.modules[__name__])
 
 def recalibrate_usage_counts():
-    """自动校准全库题目的引用频次 usage_count，修正由于历史删除试卷遗留的计数差异"""
-    try:
-        from mathbank.database import SessionLocal, Question, PaperQuestion
-        from sqlalchemy import func
-        db = SessionLocal()
-        try:
-            actual_ref = db.query(func.count(PaperQuestion.id)).filter(
-                PaperQuestion.question_id == Question.id
-            ).correlate(Question).scalar_subquery()
-            # One SQL statement sees current paper references and never loads
-            # question text or the implicitly eager knowledge-point evidence.
-            changed = db.query(Question).filter(
-                func.coalesce(Question.usage_count, 0) != actual_ref
-            ).update({Question.usage_count: actual_ref}, synchronize_session=False)
-            if changed:
-                db.commit()
-        finally:
-            db.close()
-    except Exception as e:
-        print(f"[Usage Calibration Error] {e}")
+    return startup.recalibrate_usage_counts(sys.modules[__name__])
 
 def start_startup_cleanup():
-    # Lifespan 已确保模块完整导入；再让出短暂时间给首屏请求。
-    time.sleep(2.5)
-    try:
-        backup_path = create_full_backup_if_due()
-        if backup_path:
-            print(f"[Backup] 已创建并验证每日完整备份: {backup_path.name}")
-    except Exception as exc:
-        print(f"[Backup Error] 每日完整备份失败: {type(exc).__name__}: {exc}")
-        print_optional_tool_diagnostics()
-        return
-    heal_database_curriculum_names()
-    clean_orphaned_images()
-    recalibrate_usage_counts()
-    try:
-        from mathbank.database import SessionLocal
-
-        fingerprint_result = rebuild_all_missing_fingerprints(
-            SessionLocal,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-            batch_size=250,
-        )
-        if fingerprint_result.get("backfilled"):
-            print(
-                "[Duplicate Index] Backfill complete: "
-                f"{fingerprint_result['indexed']}/{fingerprint_result['total']}"
-            )
-    except Exception as exc:
-        print(
-            "[Duplicate Index] Background backfill failed "
-            f"(type={type(exc).__name__}); duplicate checks will report partial coverage."
-        )
-    print_optional_tool_diagnostics()
+    return startup.start_startup_cleanup(sys.modules[__name__])
 
 
 # Ensure directories exist
@@ -1772,172 +1595,48 @@ _LIBRARY_TRANSFER_UPLOAD_ROUTER = create_library_transfer_upload_router(
 
 
 def _sharing_backup():
-    try:
-        return create_full_backup(
-            database_path=Path(DATABASE_PATH), uploads_dir=Path(UPLOAD_DIR),
-            metadata_path=DATA_BACKUP_DIR / "custom_metadata.json",
-            output_dir=DATA_BACKUP_DIR / "snapshots", retention=None, allow_missing_uploads=True,
-        )
-    except Exception as exc:
-        raise TransferTaskError("backup", "导入前自动备份失败，尚未导入题目。请检查备份目录、存储空间和现有图片。") from exc
+    return library_transfer_api._sharing_backup(sys.modules[__name__])
 
 
 def _sharing_post_commit_export():
-    try:
-        if IS_TESTING:
-            export_database_to_files()
-        else:
-            DATABASE_EXPORT_QUEUE.request(operation="library_transfer")
-    except Exception as exc:
-        # A derived export failure must never invite a second append.
-        log_transfer_error("post-commit", "import", "database_export", exc)
+    return library_transfer_api._sharing_post_commit_export(sys.modules[__name__])
 
 
 def _check_library_import_storage(prepared):
-    # Do this before the full backup and any destination image/SQL writes.
-    # A readonly input image directory is sufficient for export/text-only ZIPs.
-    check_database_write_access(Path(DATABASE_PATH))
-    if prepared.summary["image_count"]:
-        check_directory_access(Path(UPLOAD_DIR), label="题目图片目录（static/uploads）")
+    return library_transfer_api._check_library_import_storage(sys.modules[__name__], prepared)
 
 
 def _run_library_import_task(directory, progress, *, confirm_repeat_sha256=None):
-    from mathbank.database import SessionLocal
-
-    archive = directory / "input.zip"
-    with prepare_library_import(archive, workspace_dir=directory / "prepared", progress=progress) as prepared:
-        # The upload, validation and fingerprint preparation hold neither lock.
-        # Keep a consistent backup and import under the mutation locks.
-        progress("waiting")
-        with ASSET_LIFECYCLE_LOCK, _METADATA_SAVE_LOCK:
-            _library_transfer_tasks().check_import(
-                prepared.archive_sha256, confirm_repeat_sha256, current_task_id=directory.name,
-            )
-            _check_library_import_storage(prepared)
-            import_version = get_active_version_code()
-            progress("backup")
-            backup_path = _sharing_backup()
-            backup_warnings = backup_asset_warnings(backup_path)
-            progress("backup", current=1, total=1, result={
-                "backup_path": str(backup_path), "active_version_code": import_version,
-                "backup_warnings": backup_warnings,
-            })
-            with SessionLocal() as db:
-                result = import_library_zip(
-                    db, archive, uploads_dir=Path(UPLOAD_DIR), active_version=import_version,
-                    prepared=prepared, progress=progress,
-                )
-    _sharing_post_commit_export()
-    return {"imported_count": result["imported_count"], "image_count": result["image_count"],
-            "backup_path": str(backup_path), "active_version_code": import_version,
-            "backup_warnings": backup_warnings}
+    return library_transfer_api._run_library_import_task(sys.modules[__name__], directory, progress, confirm_repeat_sha256=confirm_repeat_sha256)
 
 
 def _run_library_export_task(directory, payload, progress):
-    from mathbank.database import SessionLocal
-
-    progress("waiting")
-    with ASSET_LIFECYCLE_LOCK, _METADATA_SAVE_LOCK, SessionLocal() as db:
-        result = export_library_zip(
-            db, directory / "library.zip", uploads_dir=Path(UPLOAD_DIR),
-            source_keywords=payload.get("source_keywords", []), question_ids=payload.get("question_ids"),
-            active_version=get_active_version_code(), progress=progress,
-        )
-    return {"question_count": result["question_count"], "image_count": result["image_count"],
-            "download_url": f"/api/library-transfer/tasks/{directory.name}/download"}
+    return library_transfer_api._run_library_export_task(sys.modules[__name__], directory, payload, progress)
 
 
 def _lookup_library_import(archive_sha256):
-    from mathbank.database import LibraryImportReceipt, SessionLocal
-
-    with SessionLocal() as db:
-        return db.get(LibraryImportReceipt, archive_sha256) is not None
+    return library_transfer_api._lookup_library_import(sys.modules[__name__], archive_sha256)
 
 
 def _library_transfer_tasks():
-    global _LIBRARY_TRANSFER_TASKS
-    root = SYSTEM_GENERATED_DIR / "library_transfer_tasks"
-    with _LIBRARY_TRANSFER_TASKS_LOCK:
-        if _LIBRARY_TRANSFER_TASKS is not None and _LIBRARY_TRANSFER_TASKS.root != root:
-            # Isolated API tests replace the root without sharing sessions.
-            _LIBRARY_TRANSFER_TASKS.close()
-            _LIBRARY_TRANSFER_TASKS = None
-        if _LIBRARY_TRANSFER_TASKS is None:
-            _LIBRARY_TRANSFER_TASKS = LibraryTransferTasks(
-                root, run_import=_run_library_import_task, run_export=_run_library_export_task,
-                lookup_import=_lookup_library_import,
-            )
-        return _LIBRARY_TRANSFER_TASKS
+    return library_transfer_api._library_transfer_tasks(sys.modules[__name__])
 
 
 def _receive_library_archive(file, archive):
-    if Path(file.filename or "").suffix.lower() != ".zip":
-        raise HTTPException(status_code=400, detail="请选择本题库导出功能生成的 ZIP 分享包。")
-    digest, size = hashlib.sha256(), 0
-    with archive.open("xb") as output:
-        harden_private_path(archive)
-        while chunk := file.file.read(1024 * 1024):
-            size += len(chunk)
-            if size > MAX_LIBRARY_ARCHIVE_BYTES:
-                raise HTTPException(status_code=413, detail="题库分享包不能超过 512 MiB，请按来源分批导出。")
-            digest.update(chunk)
-            output.write(chunk)
-        output.flush()
-        os.fsync(output.fileno())
-    return digest.hexdigest()
+    return library_transfer_api._receive_library_archive(sys.modules[__name__], file, archive)
 
 
 def _transfer_task_http_error(exc):
-    if isinstance(exc, TransferTaskConflict):
-        return HTTPException(status_code=409, detail=str(exc))
-    if isinstance(exc, TransferTaskQueueFull):
-        return HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "2"})
-    if isinstance(exc, ValueError):
-        return HTTPException(status_code=400, detail=str(exc))
-    log_transfer_error("request", "sharing", "submission", exc)
-    error = transfer_error(exc)
-    return HTTPException(status_code=500, detail=error["message"])
+    return library_transfer_api._transfer_task_http_error(sys.modules[__name__], exc)
 
 
 def _library_import_conflict_response(exc):
-    if isinstance(exc, RepeatLibraryImport):
-        return JSONResponse(exc.details(), status_code=409, headers={"Cache-Control": "no-store"})
-    if isinstance(exc, SynchronousImportInProgress):
-        return JSONResponse({"code": "import_in_progress", "detail": str(exc)}, status_code=409,
-                            headers={"Cache-Control": "no-store"})
-    if exc.active_task_id:
-        return JSONResponse(
-            {"detail": str(exc), "active_task_id": exc.active_task_id, "code": "active_import"},
-            status_code=409, headers={"Cache-Control": "no-store"},
-        )
-    raise _transfer_task_http_error(exc) from exc
+    return library_transfer_api._library_import_conflict_response(sys.modules[__name__], exc)
 
 
 @_LIBRARY_TRANSFER_UPLOAD_ROUTER.post("/api/library-transfer/tasks/import")
-def start_library_import_task(
-    file: UploadFile = File(...), client_request_id: str = Form(...),
-    confirm_repeat_sha256: Optional[str] = Form(None),
-):
-    try:
-        task_id = normalize_transfer_task_id(client_request_id)
-        tasks = _library_transfer_tasks()
-        with tasks.upload_workspace() as workspace:
-            archive = workspace / "upload.zip"
-            digest = _receive_library_archive(file, archive)
-            result, created = tasks.submit_import(task_id, archive, digest,
-                                                  confirm_repeat_sha256=confirm_repeat_sha256, retain_repeat=True)
-        return JSONResponse(result, status_code=202 if created else 200, headers={"Cache-Control": "no-store"})
-    except HTTPException:
-        raise
-    except TransferTaskConflict as exc:
-        return _library_import_conflict_response(exc)
-    except Exception as exc:
-        raise _transfer_task_http_error(exc) from exc
-    finally:
-        try:
-            file.file.close()
-        except OSError:
-            pass
+def start_library_import_task(file: UploadFile=File(...), client_request_id: str=Form(...), confirm_repeat_sha256: Optional[str]=Form(None)):
+    return library_transfer_api.start_library_import_task(sys.modules[__name__], file, client_request_id, confirm_repeat_sha256)
 
 
 @app.post("/api/library-transfer/tasks/{task_id}/confirm-import")
@@ -2013,61 +1712,8 @@ def download_library_transfer_task(task_id: str):
 
 
 @_LIBRARY_TRANSFER_UPLOAD_ROUTER.post("/api/library-transfer/import")
-def import_library_transfer(
-    background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
-    confirm_repeat_sha256: Optional[str] = Form(None),
-    db: Session = Depends(get_db),
-):
-    """Validate and append; a previously imported archive needs confirmation."""
-    workspace = None
-    try:
-        transfer_root = SYSTEM_GENERATED_DIR / "library_transfer"
-        transfer_root.mkdir(parents=True, exist_ok=True)
-        workspace = Path(tempfile.mkdtemp(prefix="import-", dir=transfer_root))
-        archive = workspace / "library.zip"
-        digest = _receive_library_archive(file, archive)
-        tasks = _library_transfer_tasks()
-        # Invalid packages must fail before any backup or destination write.
-        with tasks.reserve_synchronous_import(digest, confirm_repeat_sha256), \
-                prepare_library_import(archive, workspace_dir=workspace) as prepared:
-            with ASSET_LIFECYCLE_LOCK, _METADATA_SAVE_LOCK:
-                if prepared.archive_sha256 != digest:
-                    raise ValueError("分享包在接收后发生变化，请重新选择文件。")
-                _check_library_import_storage(prepared)
-                import_version = get_active_version_code()
-                backup_path = _sharing_backup()
-                backup_warnings = backup_asset_warnings(backup_path)
-                result = import_library_zip(
-                    db, archive, uploads_dir=Path(UPLOAD_DIR), active_version=import_version,
-                    prepared=prepared,
-                )
-        # The module has committed. Follow-up exports cannot turn a successful
-        # append into an error that invites an accidental second import.
-        schedule_database_export(background_tasks, operation="library_transfer")
-        return {
-            "status": "success", "imported_count": result["imported_count"],
-            "image_count": result["image_count"], "backup_path": str(backup_path),
-            "active_version_code": import_version,
-            "backup_warnings": backup_warnings,
-        }
-    except HTTPException:
-        raise
-    except TransferTaskConflict as exc:
-        return _library_import_conflict_response(exc)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        log_transfer_error("synchronous", "import", "importing", exc)
-        error = transfer_error(exc)
-        raise HTTPException(status_code=500, detail=error["message"]) from exc
-    finally:
-        if workspace is not None:
-            shutil.rmtree(workspace, ignore_errors=True)
-        try:
-            file.file.close()
-        except OSError:
-            pass
+def import_library_transfer(background_tasks: BackgroundTasks, file: UploadFile=File(...), confirm_repeat_sha256: Optional[str]=Form(None), db: Session=Depends(get_db)):
+    return library_transfer_api.import_library_transfer(sys.modules[__name__], background_tasks, file, confirm_repeat_sha256, db)
 
 
 app.include_router(_LIBRARY_TRANSFER_UPLOAD_ROUTER)
@@ -3430,7 +3076,7 @@ app.include_router(create_paper_router(
 
 
 def _prepare_paper_export_questions(questions_input, db: Session) -> list[dict]:
-    return prepare_paper_export_questions(questions_input, db, get_active_version_code)
+    return paper_helper._prepare_paper_export_questions(sys.modules[__name__], questions_input, db)
 
 
 @app.get("/api/paper/export/preflight/{report_id}")
@@ -3547,54 +3193,7 @@ def export_paper_bundle(payload: dict, db: Session = Depends(get_db)):
         return JSONResponse(content={"status": "error", "message": f"生成全套合并包失败: {str(e)}"}, status_code=500)
 
 def explain_latex_compile_error(log_text: str, tex_content: str) -> dict:
-    """Explain one compile failure locally, then enrich it with the parse model."""
-    diagnostic = build_local_latex_diagnostic(log_text, tex_content)
-    parse_model = os.getenv("PREFER_PARSE_MODEL") or os.getenv(
-        "DEEPSEEK_PARSE_MODEL", "deepseek-flash"
-    )
-    # A missing or stale AI setting must never hide the local compiler evidence.
-    if diagnostic.get("kind") == "missing_glyph":
-        diagnostic["ai_note"] = "缺字及公式写法已由本地编译日志诊断。"
-        return diagnostic
-    try:
-        provider = resolve_text_provider(parse_model)
-    except (ValueError, TypeError, KeyError):
-        diagnostic["ai_note"] = "试卷拆解模型配置不可用，当前显示本地诊断结果。"
-        return diagnostic
-    if not provider.api_key:
-        diagnostic["ai_note"] = "试卷拆解模型未配置，当前显示本地诊断结果。"
-        return diagnostic
-
-    system_prompt, user_prompt = build_latex_error_explanation_prompts(diagnostic)
-    payload = {
-        "model": provider.model_name,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        "response_format": {"type": "json_object"},
-        "temperature": 0.1,
-        "max_tokens": 1200,
-    }
-    payload = apply_model_thinking_policy(
-        payload,
-        provider=provider,
-        task="latex_diagnostic",
-    )
-
-    try:
-        response = post_chat_completion(
-            provider,
-            payload,
-            timeout=AI_REQUEST_TIMEOUT_SECONDS,
-            provider_name=provider.provider_label,
-        )
-        raw_text = response.json()["choices"][0]["message"]["content"].strip()
-        ai_value = parse_ai_json(raw_text)
-        return merge_ai_latex_diagnostic(diagnostic, ai_value)
-    except Exception:
-        diagnostic["ai_note"] = "AI 暂时无法解释该错误，当前显示本地诊断结果。"
-        return diagnostic
+    return latex_diagnostics.explain_latex_compile_error(sys.modules[__name__], log_text, tex_content)
 
 
 @app.post("/api/paper/export/pdf")

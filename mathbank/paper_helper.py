@@ -2049,3 +2049,9 @@ def create_full_bundle_zip_package(
             zf.writestr("答题卡.pdf", answer_sheet_pdf_bytes)
             
     return zip_buffer.getvalue()
+
+
+# ---- 以下函数由 main.py 迁入（签名不变；全局引用经 host 晚绑定）----
+
+def _prepare_paper_export_questions(host, questions_input, db: 'host.Session') -> 'list[dict]':
+    return host.prepare_paper_export_questions(questions_input, db, host.get_active_version_code)
