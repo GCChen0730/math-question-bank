@@ -175,3 +175,137 @@ def import_library_transfer(host, background_tasks: 'host.BackgroundTasks', file
             file.file.close()
         except OSError:
             pass
+
+
+# ---- 组件化路由（由 main.py 迁入）----
+
+from fastapi import APIRouter
+from fastapi import Depends
+from sqlalchemy.orm import Session
+from mathbank.database import get_db
+from mathbank.asset_lifecycle import serialize_asset_lifecycle
+
+
+router = APIRouter()
+_host = None
+
+
+def bind_host(host) -> None:
+    """Register the main module for late-bound name resolution in route bodies."""
+    global _host
+    _host = host
+
+
+@router.post('/api/library-transfer/preview')
+def preview_library_transfer(payload: dict, db: Session=Depends(get_db)):
+    """Read one compact page for the sharing selector, without full answers."""
+    if set(payload) - {'filters', 'question_ids', 'page', 'page_size'}:
+        raise _host.HTTPException(status_code=400, detail='题目预览参数无效')
+    if 'question_ids' in payload and (not isinstance(payload['question_ids'], list)):
+        raise _host.HTTPException(status_code=400, detail='勾选题目须为 ID 列表')
+    try:
+        return _host.preview_library_questions(db, filters=payload.get('filters'), question_ids=payload.get('question_ids'), page=payload.get('page', 1), page_size=payload.get('page_size', 10), active_version=_host.get_active_version_code())
+    except (ValueError, TypeError) as exc:
+        raise _host.HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post('/api/library-transfer/select-ids')
+def select_library_transfer_ids(payload: dict, db: Session=Depends(get_db)):
+    """Read only stable IDs when selecting all results across pages."""
+    if set(payload) - {'filters'}:
+        raise _host.HTTPException(status_code=400, detail='全选筛选结果参数无效')
+    try:
+        ids = _host.select_library_question_ids(db, filters=payload.get('filters'), active_version=_host.get_active_version_code())
+        return {'ids': ids, 'total': len(ids)}
+    except (ValueError, TypeError) as exc:
+        raise _host.HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post('/api/library-transfer/export')
+@serialize_asset_lifecycle
+def export_library_transfer(payload: dict, db: Session=Depends(get_db)):
+    """Download a self-contained sharing archive from one database snapshot."""
+    if set(payload) - {'source_keywords', 'question_ids'}:
+        raise _host.HTTPException(status_code=400, detail='题库分享导出参数无效')
+    if 'question_ids' in payload and (not isinstance(payload['question_ids'], list)):
+        raise _host.HTTPException(status_code=400, detail='勾选题目须为 ID 列表')
+    workspace = None
+    try:
+        transfer_root = _host.SYSTEM_GENERATED_DIR / 'library_transfer'
+        transfer_root.mkdir(parents=True, exist_ok=True)
+        workspace = _host.Path(_host.tempfile.mkdtemp(prefix='export-', dir=transfer_root))
+        archive = workspace / 'library.zip'
+        summary = _host.export_library_zip(db, archive, uploads_dir=_host.Path(_host.UPLOAD_DIR), source_keywords=payload.get('source_keywords', []), question_ids=payload.get('question_ids'), active_version=_host.get_active_version_code())
+        timestamp = _host.datetime.datetime.now(_host.datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+        return _host.FileResponse(archive, media_type='application/zip', filename=f"MathBank-{summary['question_count']}questions-{timestamp}.zip", headers={'Cache-Control': 'no-store'}, background=_host.BackgroundTask(_host.shutil.rmtree, workspace, ignore_errors=True))
+    except Exception as exc:
+        if workspace is not None:
+            _host.shutil.rmtree(workspace, ignore_errors=True)
+        if isinstance(exc, ValueError):
+            raise _host.HTTPException(status_code=400, detail=str(exc)) from exc
+        raise _host.HTTPException(status_code=500, detail='题库分享包生成失败，请检查图片文件和本地存储空间。') from exc
+
+
+@router.post('/api/library-transfer/tasks/{task_id}/confirm-import')
+def confirm_library_import_task(task_id: str):
+    try:
+        result, created = _host._library_transfer_tasks().confirm_repeat(task_id)
+        return _host.JSONResponse(result, status_code=202 if created else 200, headers={'Cache-Control': 'no-store'})
+    except FileNotFoundError as exc:
+        raise _host.HTTPException(status_code=410, detail='分享包暂存已失效，请重新选择并上传 ZIP。') from exc
+    except _host.TransferTaskConflict as exc:
+        return _host._library_import_conflict_response(exc)
+    except Exception as exc:
+        raise _host._transfer_task_http_error(exc) from exc
+
+
+@router.delete('/api/library-transfer/tasks/{task_id}/confirm-import', status_code=204)
+def cancel_library_import_confirmation(task_id: str):
+    try:
+        _host._library_transfer_tasks().cancel_repeat(task_id)
+    except Exception as exc:
+        raise _host._transfer_task_http_error(exc) from exc
+
+
+@router.post('/api/library-transfer/tasks/export')
+def start_library_export_task(payload: dict):
+    try:
+        if set(payload) - {'client_request_id', 'source_keywords', 'question_ids'}:
+            raise ValueError('题库分享导出参数无效')
+        task_id = _host.normalize_transfer_task_id(payload.get('client_request_id'))
+        options = {key: value for key, value in payload.items() if key != 'client_request_id'}
+        if 'question_ids' in options:
+            ids = options['question_ids']
+            if not isinstance(ids, list) or not 0 < len(ids) <= _host.MAX_LIBRARY_QUESTIONS or any((type(value) is not int or not 1 <= value <= 2 ** 63 - 1 for value in ids)) or (len(set(ids)) != len(ids)):
+                raise ValueError('勾选题目须为不重复的正整数 ID 列表')
+        keywords = options.get('source_keywords', [])
+        if not isinstance(keywords, list) or len(keywords) > 50 or any((not isinstance(value, str) or not value.strip() or len(value) > 200 for value in keywords)):
+            raise ValueError('来源筛选最多支持 50 个非空关键词')
+        result, created = _host._library_transfer_tasks().submit_export(task_id, options)
+        return _host.JSONResponse(result, status_code=202 if created else 200, headers={'Cache-Control': 'no-store'})
+    except Exception as exc:
+        raise _host._transfer_task_http_error(exc) from exc
+
+
+@router.get('/api/library-transfer/tasks/{task_id}')
+def get_library_transfer_task(task_id: str):
+    try:
+        result = _host._library_transfer_tasks().get(task_id)
+    except Exception as exc:
+        raise _host._transfer_task_http_error(exc) from exc
+    if result is None:
+        raise _host.HTTPException(status_code=404, detail='未找到题库分享任务')
+    return _host.JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+@router.get('/api/library-transfer/tasks/{task_id}/download')
+def download_library_transfer_task(task_id: str):
+    try:
+        archive, summary = _host._library_transfer_tasks().download(task_id)
+    except KeyError as exc:
+        raise _host.HTTPException(status_code=404, detail='未找到题库分享任务') from exc
+    except FileNotFoundError as exc:
+        raise _host.HTTPException(status_code=410, detail='导出文件已不存在，请重新导出') from exc
+    except Exception as exc:
+        raise _host._transfer_task_http_error(exc) from exc
+    return _host.FileResponse(archive, media_type='application/zip', filename=f"MathBank-{summary.get('question_count', 0)}questions-{task_id}.zip", headers={'Cache-Control': 'no-store'})

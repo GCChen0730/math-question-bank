@@ -114,7 +114,9 @@ def test_multimodal_ai_routes_use_shared_provider_resolvers():
     pipeline_source = (PROJECT_ROOT / "mathbank" / "document_pipeline.py").read_text(encoding="utf-8")
     ocr_service_source = (PROJECT_ROOT / "mathbank" / "ocr_service.py").read_text(encoding="utf-8")
     tikz_compile_source = (PROJECT_ROOT / "mathbank" / "tikz_compile.py").read_text(encoding="utf-8")
-    combined_source = main_source + "\n" + pipeline_source + "\n" + ocr_service_source + "\n" + tikz_compile_source
+    upload_api_source = (PROJECT_ROOT / "mathbank" / "upload_api.py").read_text(encoding="utf-8")
+    ai_tools_api_source = (PROJECT_ROOT / "mathbank" / "ai_tools_api.py").read_text(encoding="utf-8")
+    combined_source = main_source + "\n" + pipeline_source + "\n" + ocr_service_source + "\n" + tikz_compile_source + "\n" + upload_api_source + "\n" + ai_tools_api_source
 
     for legacy_helper in (
         "def ocr_via_siliconflow",
@@ -124,7 +126,7 @@ def test_multimodal_ai_routes_use_shared_provider_resolvers():
         assert legacy_helper not in combined_source
 
     assert "def ocr_via_provider" in ocr_service_source
-    assert "resolve_ocr_provider(engine)" in main_source
+    assert "resolve_ocr_provider(engine)" in upload_api_source
     assert "resolve_ocr_provider(prefer_engine)" in pipeline_source
     module = ast.parse(pipeline_source)
     pdf_ocr = next(node for node in module.body if isinstance(node, ast.FunctionDef)

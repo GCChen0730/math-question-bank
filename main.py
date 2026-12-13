@@ -525,6 +525,20 @@ async def app_lifespan(_app: FastAPI):
 app = FastAPI(title="本地化数学题库管理系统 API", lifespan=app_lifespan)
 
 # ----------------- 域路由注册（组件化） -----------------
+from mathbank import library_transfer_api
+library_transfer_api.bind_host(sys.modules[__name__])
+app.include_router(library_transfer_api.router)
+from mathbank import paper_export_api
+paper_export_api.bind_host(sys.modules[__name__])
+app.include_router(paper_export_api.router)
+from mathbank import static_pages_api
+static_pages_api.bind_host(sys.modules[__name__])
+app.include_router(static_pages_api.router)
+from mathbank import system_api
+system_api.bind_host(sys.modules[__name__])
+app.include_router(system_api.router)
+
+# ----------------- 域路由注册（组件化） -----------------
 from mathbank import ai_tools_api
 ai_tools_api.bind_host(sys.modules[__name__])
 app.include_router(ai_tools_api.router)
@@ -544,10 +558,7 @@ from mathbank.tiered_storage import StorageActivityMiddleware
 app.add_middleware(StorageActivityMiddleware)
 
 
-@app.get("/api/storage/status")
-def external_storage_status():
-    from mathbank.tiered_storage import storage_status
-    return storage_status()
+external_storage_status = system_api.external_storage_status  # 兼容 main.external_storage_status 直调与 monkeypatch
 
 # Enable CORS for local development (restrict allowed origins)
 app.add_middleware(
@@ -585,11 +596,7 @@ async def security_and_heartbeat_middleware(request: Request, call_next):
     response = await call_next(request)
     return response
 
-@app.post("/api/heartbeat")
-def api_heartbeat():
-    global LAST_ACTIVE_TIME
-    LAST_ACTIVE_TIME = time.time()
-    return {"status": "success", "timestamp": LAST_ACTIVE_TIME}
+api_heartbeat = system_api.api_heartbeat  # 兼容 main.api_heartbeat 直调与 monkeypatch
 
 def watchdog_loop():
     return startup.watchdog_loop(sys.modules[__name__])
@@ -670,122 +677,15 @@ def get_seq_mapping(db: Session, question_ids=None):
 # ----------------- Static Files & Index -----------------
 
 
-@app.get("/healthz", include_in_schema=False)
-def healthz():
-    from mathbank.paths import project_instance_id
+healthz = system_api.healthz  # 兼容 main.healthz 直调与 monkeypatch
 
-    report = readiness_report(engine)
-    report["server_instance_id"] = SERVER_INSTANCE_ID
-    report["project_instance_id"] = project_instance_id()
-    report["pdf_inspector_version"] = get_pdf_inspector_version()
-    return JSONResponse(report, status_code=200 if report["ready"] else 503)
+read_index = static_pages_api.read_index  # 兼容 main.read_index 直调与 monkeypatch
 
-@app.get("/")
-def read_index():
-    from mathbank.ui_settings import community_qa_enabled, render_qa_visibility
+read_favicon = static_pages_api.read_favicon  # 兼容 main.read_favicon 直调与 monkeypatch
 
-    index_path = str(STATIC_DIR / "index.html")
-    if os.path.exists(index_path):
-        with open(index_path, "r", encoding="utf-8") as f:
-            html_content = f.read()
-        qa_enabled = community_qa_enabled()
-        html_content = render_qa_visibility(html_content, enabled=qa_enabled)
-        
-        # Inject dynamic cache-busting version parameter based on file mtime
-        js_files = [
-            "api.js", "editor.js", "ocr.js", "import.js", "document-import-session.js", "document-import-queue.js",
-            "paper.js", "dashboard.js", "workspace.js", "qa-data.js", "qa.js",
-        ]
-        for js in js_files:
-            js_path = str(STATIC_JS_DIR / js)
-            mtime = int(os.path.getmtime(js_path)) if os.path.exists(js_path) else 0
-            # Replace template version parameter
-            html_content = html_content.replace(f"/static/js/{js}?v=1.0.1", f"/static/js/{js}?v={mtime}")
-            # Also handle plain scripts references if they exist
-            html_content = html_content.replace(f'src="/static/js/{js}"', f'src="/static/js/{js}?v={mtime}"')
-            
-        # Inject dynamic cache-busting version parameter for app.css and favicon assets
-        css_path = str(STATIC_CSS_DIR / "app.css")
-        css_mtime = int(os.path.getmtime(css_path)) if os.path.exists(css_path) else 0
-        html_content = html_content.replace('/static/css/app.css', f'/static/css/app.css?v={css_mtime}')
+read_favicon_svg = static_pages_api.read_favicon_svg  # 兼容 main.read_favicon_svg 直调与 monkeypatch
 
-        fav_path = str(STATIC_DIR / "favicon.png")
-        fav_mtime = int(os.path.getmtime(fav_path)) if os.path.exists(fav_path) else 0
-        html_content = html_content.replace('/static/favicon.png', f'/static/favicon.png?v={fav_mtime}')
-            
-        # Inject the token and server_instance_id directly into index.html to bypass any cookie blocking policies
-        token_script = f'<script>window.__localToken = "{LOCAL_TOKEN}"; window.__serverInstanceId = "{SERVER_INSTANCE_ID}"; window.__qaEnabled = {json.dumps(qa_enabled)}; window.__pdfCloudOnly = {json.dumps(PDF_CLOUD_ONLY)}; window.__processingLimits = {json.dumps(public_processing_limits())};</script>'
-        html_content = html_content.replace('<head>', f'<head>\n    {token_script}\n    {paper_layout_head()}')
-        html_content = html_content.replace('</body>', '<script src="/static/js/storage-status.js"></script></body>')
-            
-        res = HTMLResponse(content=html_content)
-        res.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        res.headers["Pragma"] = "no-cache"
-        res.headers["Expires"] = "0"
-        
-        res.set_cookie(
-            key="local_token",
-            value=LOCAL_TOKEN,
-            httponly=False,  # JavaScript must be able to read this cookie to send it back via headers
-            samesite="lax",
-            secure=False
-        )
-        return res
-    return JSONResponse(
-        content={"status": "error", "message": "static/index.html not found. Please create it."},
-        status_code=404
-    )
-
-@app.get("/favicon.ico", include_in_schema=False)
-def read_favicon():
-    favicon_path = str(STATIC_DIR / "favicon.ico")
-    if os.path.exists(favicon_path):
-        res = FileResponse(favicon_path, media_type="image/x-icon")
-        res.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        res.headers["Pragma"] = "no-cache"
-        res.headers["Expires"] = "0"
-        return res
-    favicon_png_path = str(STATIC_DIR / "favicon.png")
-    if os.path.exists(favicon_png_path):
-        res = FileResponse(favicon_png_path, media_type="image/png")
-        res.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        res.headers["Pragma"] = "no-cache"
-        res.headers["Expires"] = "0"
-        return res
-    return JSONResponse(
-        content={"status": "error", "message": "favicon not found."},
-        status_code=404
-    )
-
-@app.get("/favicon.svg", include_in_schema=False)
-def read_favicon_svg():
-    svg_path = str(STATIC_DIR / "favicon.svg")
-    if os.path.exists(svg_path):
-        res = FileResponse(svg_path, media_type="image/svg+xml")
-        res.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        res.headers["Pragma"] = "no-cache"
-        res.headers["Expires"] = "0"
-        return res
-    return JSONResponse(
-        content={"status": "error", "message": "favicon.svg not found."},
-        status_code=404
-    )
-
-@app.get("/apple-touch-icon.png", include_in_schema=False)
-@app.get("/apple-touch-icon-precomposed.png", include_in_schema=False)
-def read_apple_touch_icon():
-    for name in ["apple-touch-icon.png", "favicon.png"]:
-        icon_path = str(STATIC_DIR / name)
-        if os.path.exists(icon_path):
-            res = FileResponse(icon_path, media_type="image/png")
-            res.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-            res.headers["Pragma"] = "no-cache"
-            res.headers["Expires"] = "0"
-            return res
-    return JSONResponse(
-        content={"status": "error", "message": "apple touch icon not found."},
-        status_code=404
-    )
+read_apple_touch_icon = static_pages_api.read_apple_touch_icon  # 兼容 main.read_apple_touch_icon 直调与 monkeypatch
 
 format_fraction_style = upload_api.format_fraction_style  # 兼容 main.format_fraction_style 直调与 monkeypatch
 
@@ -831,13 +731,9 @@ app.include_router(create_settings_router(get_env_file=lambda: ENV_FILE))
 def parse_version_tuple(v_str: str):
     return system_service.parse_version_tuple(sys.modules[__name__], v_str)
 
-@app.get("/api/version")
-def get_version_info():
-    return system_service.get_version_info(sys.modules[__name__])
+get_version_info = system_api.get_version_info  # 兼容 main.get_version_info 直调与 monkeypatch
 
-@app.get("/api/version/check-update")
-def check_version_update():
-    return system_service.check_version_update(sys.modules[__name__])
+check_version_update = system_api.check_version_update  # 兼容 main.check_version_update 直调与 monkeypatch
 
 # ----------------- TikZ Render & AI Correction API -----------------
 
@@ -881,70 +777,13 @@ knowledge_point_catalog = knowledge_api.knowledge_point_catalog  # 兼容 main.k
 create_knowledge_point = knowledge_api.create_knowledge_point  # 兼容 main.create_knowledge_point 直调与 monkeypatch
 
 
-@app.post("/api/library-transfer/preview")
-def preview_library_transfer(payload: dict, db: Session = Depends(get_db)):
-    """Read one compact page for the sharing selector, without full answers."""
-    if set(payload) - {"filters", "question_ids", "page", "page_size"}:
-        raise HTTPException(status_code=400, detail="题目预览参数无效")
-    if "question_ids" in payload and not isinstance(payload["question_ids"], list):
-        raise HTTPException(status_code=400, detail="勾选题目须为 ID 列表")
-    try:
-        return preview_library_questions(
-            db, filters=payload.get("filters"), question_ids=payload.get("question_ids"),
-            page=payload.get("page", 1), page_size=payload.get("page_size", 10),
-            active_version=get_active_version_code(),
-        )
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+preview_library_transfer = library_transfer_api.preview_library_transfer  # 兼容 main.preview_library_transfer 直调与 monkeypatch
 
 
-@app.post("/api/library-transfer/select-ids")
-def select_library_transfer_ids(payload: dict, db: Session = Depends(get_db)):
-    """Read only stable IDs when selecting all results across pages."""
-    if set(payload) - {"filters"}:
-        raise HTTPException(status_code=400, detail="全选筛选结果参数无效")
-    try:
-        ids = select_library_question_ids(
-            db, filters=payload.get("filters"), active_version=get_active_version_code(),
-        )
-        return {"ids": ids, "total": len(ids)}
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+select_library_transfer_ids = library_transfer_api.select_library_transfer_ids  # 兼容 main.select_library_transfer_ids 直调与 monkeypatch
 
 
-@app.post("/api/library-transfer/export")
-@serialize_asset_lifecycle
-def export_library_transfer(payload: dict, db: Session = Depends(get_db)):
-    """Download a self-contained sharing archive from one database snapshot."""
-    if set(payload) - {"source_keywords", "question_ids"}:
-        raise HTTPException(status_code=400, detail="题库分享导出参数无效")
-    if "question_ids" in payload and not isinstance(payload["question_ids"], list):
-        raise HTTPException(status_code=400, detail="勾选题目须为 ID 列表")
-    workspace = None
-    try:
-        transfer_root = SYSTEM_GENERATED_DIR / "library_transfer"
-        transfer_root.mkdir(parents=True, exist_ok=True)
-        workspace = Path(tempfile.mkdtemp(prefix="export-", dir=transfer_root))
-        archive = workspace / "library.zip"
-        summary = export_library_zip(
-            db, archive, uploads_dir=Path(UPLOAD_DIR),
-            source_keywords=payload.get("source_keywords", []),
-            question_ids=payload.get("question_ids"),
-            active_version=get_active_version_code(),
-        )
-        timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        return FileResponse(
-            archive, media_type="application/zip",
-            filename=f"MathBank-{summary['question_count']}questions-{timestamp}.zip",
-            headers={"Cache-Control": "no-store"},
-            background=BackgroundTask(shutil.rmtree, workspace, ignore_errors=True),
-        )
-    except Exception as exc:
-        if workspace is not None:
-            shutil.rmtree(workspace, ignore_errors=True)
-        if isinstance(exc, ValueError):
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        raise HTTPException(status_code=500, detail="题库分享包生成失败，请检查图片文件和本地存储空间。") from exc
+export_library_transfer = library_transfer_api.export_library_transfer  # 兼容 main.export_library_transfer 直调与 monkeypatch
 
 
 _LIBRARY_TRANSFER_TASKS = None
@@ -999,76 +838,19 @@ def start_library_import_task(file: UploadFile=File(...), client_request_id: str
     return library_transfer_api.start_library_import_task(sys.modules[__name__], file, client_request_id, confirm_repeat_sha256)
 
 
-@app.post("/api/library-transfer/tasks/{task_id}/confirm-import")
-def confirm_library_import_task(task_id: str):
-    try:
-        result, created = _library_transfer_tasks().confirm_repeat(task_id)
-        return JSONResponse(result, status_code=202 if created else 200, headers={"Cache-Control": "no-store"})
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=410, detail="分享包暂存已失效，请重新选择并上传 ZIP。") from exc
-    except TransferTaskConflict as exc:
-        return _library_import_conflict_response(exc)
-    except Exception as exc:
-        raise _transfer_task_http_error(exc) from exc
+confirm_library_import_task = library_transfer_api.confirm_library_import_task  # 兼容 main.confirm_library_import_task 直调与 monkeypatch
 
 
-@app.delete("/api/library-transfer/tasks/{task_id}/confirm-import", status_code=204)
-def cancel_library_import_confirmation(task_id: str):
-    try:
-        _library_transfer_tasks().cancel_repeat(task_id)
-    except Exception as exc:
-        raise _transfer_task_http_error(exc) from exc
+cancel_library_import_confirmation = library_transfer_api.cancel_library_import_confirmation  # 兼容 main.cancel_library_import_confirmation 直调与 monkeypatch
 
 
-@app.post("/api/library-transfer/tasks/export")
-def start_library_export_task(payload: dict):
-    try:
-        if set(payload) - {"client_request_id", "source_keywords", "question_ids"}:
-            raise ValueError("题库分享导出参数无效")
-        task_id = normalize_transfer_task_id(payload.get("client_request_id"))
-        options = {key: value for key, value in payload.items() if key != "client_request_id"}
-        if "question_ids" in options:
-            ids = options["question_ids"]
-            if (not isinstance(ids, list) or not 0 < len(ids) <= MAX_LIBRARY_QUESTIONS
-                    or any(type(value) is not int or not 1 <= value <= 2**63 - 1 for value in ids)
-                    or len(set(ids)) != len(ids)):
-                raise ValueError("勾选题目须为不重复的正整数 ID 列表")
-        keywords = options.get("source_keywords", [])
-        if (not isinstance(keywords, list) or len(keywords) > 50
-                or any(not isinstance(value, str) or not value.strip() or len(value) > 200 for value in keywords)):
-            raise ValueError("来源筛选最多支持 50 个非空关键词")
-        result, created = _library_transfer_tasks().submit_export(task_id, options)
-        return JSONResponse(result, status_code=202 if created else 200, headers={"Cache-Control": "no-store"})
-    except Exception as exc:
-        raise _transfer_task_http_error(exc) from exc
+start_library_export_task = library_transfer_api.start_library_export_task  # 兼容 main.start_library_export_task 直调与 monkeypatch
 
 
-@app.get("/api/library-transfer/tasks/{task_id}")
-def get_library_transfer_task(task_id: str):
-    try:
-        result = _library_transfer_tasks().get(task_id)
-    except Exception as exc:
-        raise _transfer_task_http_error(exc) from exc
-    if result is None:
-        raise HTTPException(status_code=404, detail="未找到题库分享任务")
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+get_library_transfer_task = library_transfer_api.get_library_transfer_task  # 兼容 main.get_library_transfer_task 直调与 monkeypatch
 
 
-@app.get("/api/library-transfer/tasks/{task_id}/download")
-def download_library_transfer_task(task_id: str):
-    try:
-        archive, summary = _library_transfer_tasks().download(task_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="未找到题库分享任务") from exc
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=410, detail="导出文件已不存在，请重新导出") from exc
-    except Exception as exc:
-        raise _transfer_task_http_error(exc) from exc
-    return FileResponse(
-        archive, media_type="application/zip",
-        filename=f"MathBank-{summary.get('question_count', 0)}questions-{task_id}.zip",
-        headers={"Cache-Control": "no-store"},
-    )
+download_library_transfer_task = library_transfer_api.download_library_transfer_task  # 兼容 main.download_library_transfer_task 直调与 monkeypatch
 
 
 @_LIBRARY_TRANSFER_UPLOAD_ROUTER.post("/api/library-transfer/import")
@@ -1188,13 +970,9 @@ def _save_metadata_config(payload: dict, background_tasks: BackgroundTasks, db: 
 
 # ----------------- DB Statistics API -----------------
 
-@app.get("/api/stats")
-def get_db_stats(db: Session=Depends(get_db)):
-    return system_service.get_db_stats(sys.modules[__name__], db)
+get_db_stats = system_api.get_db_stats  # 兼容 main.get_db_stats 直调与 monkeypatch
 
-@app.get("/api/categories")
-def list_categories(db: Session=Depends(get_db)):
-    return system_service.list_categories(sys.modules[__name__], db)
+list_categories = system_api.list_categories  # 兼容 main.list_categories 直调与 monkeypatch
 
 # ----------------- AI Auto-Classification API -----------------
 
@@ -1217,13 +995,9 @@ upload_batch_images = upload_api.upload_batch_images  # 兼容 main.upload_batch
 
 ai_parse_paper = ai_tools_api.ai_parse_paper  # 兼容 main.ai_parse_paper 直调与 monkeypatch
 
-@app.get("/api/sources")
-def get_sources(db: Session=Depends(get_db)):
-    return system_service.get_sources(sys.modules[__name__], db)
+get_sources = system_api.get_sources  # 兼容 main.get_sources 直调与 monkeypatch
 
-@app.post("/api/shutdown")
-def shutdown_server(x_mathbank_launch_id: str | None=Header(None, alias='X-MathBank-Launch-ID')):
-    return system_service.shutdown_server(sys.modules[__name__], x_mathbank_launch_id)
+shutdown_server = system_api.shutdown_server  # 兼容 main.shutdown_server 直调与 monkeypatch
 
 
 # ----------------- Storage Promotion Engine -----------------
@@ -1263,20 +1037,10 @@ def _manual_crop_pdf_impl(payload, project_id=None):
 
 
 
-@app.get("/api/paper/reference-exams")
-def paper_reference_exams(db: Session = Depends(get_db)):
-    """Read bounded metadata for the local reference selector; never call AI."""
-    from mathbank.paper_selection import list_reference_exams
-    return {"status": "success", "data": list_reference_exams(db)}
+paper_reference_exams = paper_export_api.paper_reference_exams  # 兼容 main.paper_reference_exams 直调与 monkeypatch
 
 
-@app.post("/api/paper/ai-select")
-def ai_select_paper(payload: dict, db: Session = Depends(get_db)):
-    return paper_selection_pipeline.ai_select_paper(
-        sys.modules[__name__],
-        payload=payload,
-        db=db,
-    )
+ai_select_paper = paper_export_api.ai_select_paper  # 兼容 main.ai_select_paper 直调与 monkeypatch
 
 
 
@@ -1445,300 +1209,30 @@ def _prepare_paper_export_questions(questions_input, db: Session) -> list[dict]:
     return paper_helper._prepare_paper_export_questions(sys.modules[__name__], questions_input, db)
 
 
-@app.get("/api/paper/export/preflight/{report_id}")
-def get_paper_export_preflight(report_id: str):
-    """Read the bounded local audit snapshot associated with one export."""
-    try:
-        return {"status": "success", "preflight": read_export_preflight(report_id)}
-    except (OSError, ValueError):
-        return JSONResponse(content={"status": "error", "message": "导出预检记录不存在或已过期。"}, status_code=404)
+get_paper_export_preflight = paper_export_api.get_paper_export_preflight  # 兼容 main.get_paper_export_preflight 直调与 monkeypatch
 
 
-@app.post("/api/paper/export/tex")
-def export_paper_tex(payload: dict, db: Session = Depends(get_db)):
-    """导出 LaTeX 源码 ZIP 压缩包"""
-    try:
-        title = payload.get("title", "2026年高中数学模拟考试试卷")
-        subtitle = payload.get("subtitle", "")
-        paper_type = payload.get("paper_type", "exam")
-        show_secret = payload.get("show_secret", True)
-        show_notice = payload.get("show_notice", True)
-        questions_input = payload.get("questions", [])
-        questions_data = _prepare_paper_export_questions(questions_input, db)
-                
-        tex_main = build_latex_document(title, subtitle, paper_type, questions_data, include_answers=False, show_secret=show_secret, show_notice=show_notice, question_types=METADATA_CACHE.get("question_types", []), section_order=payload.get("section_order"))
-        tex_ans = build_latex_document(title + " (参考答案与解析)", subtitle, paper_type, questions_data, include_answers=True, show_secret=show_secret, show_notice=show_notice, question_types=METADATA_CACHE.get("question_types", []), section_order=payload.get("section_order"))
-        
-        if paper_type == "exam_19":
-            tex_answer_sheet = build_answer_sheet_latex(title, subtitle, questions_data)
-        else:
-            tex_answer_sheet = None
+export_paper_tex = paper_export_api.export_paper_tex  # 兼容 main.export_paper_tex 直调与 monkeypatch
 
-        preflight, image_paths = preflight_paper_export(questions_data,
-            {"paper": tex_main, "answers": tex_ans, "answer_sheet": tex_answer_sheet},
-            target="tex", uploads_dir=UPLOAD_DIR, upload_url_prefix=UPLOAD_DIR_REL)
-        zip_bytes = create_tex_zip_package(title, tex_main, tex_ans, image_paths, answer_sheet_tex=tex_answer_sheet, preflight_report=preflight)
-        
-        from urllib.parse import quote
-        safe_title = re.sub(r'[/\\?%*:|"<>]', '_', title.strip()) or "试卷"
-        encoded_filename = quote(f"{safe_title}.zip")
-        return Response(content=zip_bytes, media_type="application/zip", headers={
-            "X-Export-Preflight-ID": preflight["id"],
-            "Content-Disposition": f"attachment; filename=\"paper_export.zip\"; filename*=utf-8''{encoded_filename}"
-        })
-    except ExportPreflightError as e:
-        return JSONResponse(content={"status": "error", "message": str(e), "preflight": e.report}, status_code=400)
-    except PaperExportValidationError as e:
-        return JSONResponse(content={"status": "error", "message": str(e)}, status_code=400)
-    except Exception as e:
-        return JSONResponse(content={"status": "error", "message": f"生成 LaTeX 源码失败: {str(e)}"}, status_code=500)
-
-@app.post("/api/paper/export/bundle")
-def export_paper_bundle(payload: dict, db: Session = Depends(get_db)):
-    """一键导出合并全套 Zip 压缩包（包含 LaTeX 源码、相关插图以及已编译好的 PDF）"""
-    try:
-        title = payload.get("title", "2026年高中数学模拟考试试卷")
-        subtitle = payload.get("subtitle", "")
-        paper_type = payload.get("paper_type", "exam")
-        show_secret = payload.get("show_secret", True)
-        show_notice = payload.get("show_notice", True)
-        questions_input = payload.get("questions", [])
-        questions_data = _prepare_paper_export_questions(questions_input, db)
-                
-        tex_main = build_latex_document(title, subtitle, paper_type, questions_data, include_answers=False, show_secret=show_secret, show_notice=show_notice, question_types=METADATA_CACHE.get("question_types", []), section_order=payload.get("section_order"))
-        tex_ans = build_latex_document(title + " (参考答案与解析)", subtitle, paper_type, questions_data, include_answers=True, show_secret=show_secret, show_notice=show_notice, question_types=METADATA_CACHE.get("question_types", []), section_order=payload.get("section_order"))
-        
-        if paper_type == "exam_19":
-            tex_answer_sheet = build_answer_sheet_latex(title, subtitle, questions_data)
-        else:
-            tex_answer_sheet = None
-
-        preflight, image_paths = preflight_paper_export(questions_data,
-            {"paper": tex_main, "answers": tex_ans, "answer_sheet": tex_answer_sheet},
-            target="bundle", uploads_dir=UPLOAD_DIR, upload_url_prefix=UPLOAD_DIR_REL)
-
-        compiled = {}
-        for name, source in (("试卷正文", tex_main), ("参考答案与解析", tex_ans), ("答题卡", tex_answer_sheet)):
-            if not source:
-                continue
-            pdf_bytes, compile_log = compile_tex_to_pdf(source, image_paths)
-            if not pdf_bytes:
-                diagnostic = explain_latex_compile_error(compile_log, source)
-                diagnostic["document"] = name
-                return JSONResponse(content={
-                    "status": "error", "message": f"{name}：{diagnostic['summary']}。未生成不完整归档。",
-                    "diagnostic": diagnostic, "preflight": preflight,
-                }, status_code=400)
-            compiled[name] = pdf_bytes
-        main_pdf_bytes = compiled["试卷正文"]
-        ans_pdf_bytes = compiled["参考答案与解析"]
-        answer_sheet_pdf_bytes = compiled.get("答题卡")
-
-        zip_bytes = create_full_bundle_zip_package(
-            title, tex_main, tex_ans, image_paths,
-            answer_sheet_tex=tex_answer_sheet,
-            main_pdf_bytes=main_pdf_bytes,
-            ans_pdf_bytes=ans_pdf_bytes,
-            answer_sheet_pdf_bytes=answer_sheet_pdf_bytes,
-            preflight_report=preflight,
-        )
-        
-        from urllib.parse import quote
-        safe_title = re.sub(r'[/\\?%*:|"<>]', '_', title.strip()) or "试卷"
-        filename = f"{safe_title}_全套归档.zip"
-        encoded_filename = quote(filename)
-        return Response(content=zip_bytes, media_type="application/zip", headers={
-            "X-Export-Preflight-ID": preflight["id"],
-            "Content-Disposition": f"attachment; filename=\"paper_bundle.zip\"; filename*=utf-8''{encoded_filename}"
-        })
-    except ExportPreflightError as e:
-        return JSONResponse(content={"status": "error", "message": str(e), "preflight": e.report}, status_code=400)
-    except PaperExportValidationError as e:
-        return JSONResponse(content={"status": "error", "message": str(e)}, status_code=400)
-    except Exception as e:
-        return JSONResponse(content={"status": "error", "message": f"生成全套合并包失败: {str(e)}"}, status_code=500)
+export_paper_bundle = paper_export_api.export_paper_bundle  # 兼容 main.export_paper_bundle 直调与 monkeypatch
 
 def explain_latex_compile_error(log_text: str, tex_content: str) -> dict:
     return latex_diagnostics.explain_latex_compile_error(sys.modules[__name__], log_text, tex_content)
 
 
-@app.post("/api/paper/export/pdf")
-def export_paper_pdf(payload: dict, db: Session = Depends(get_db)):
-    """在线静默编译生成高清 PDF"""
-    try:
-        title = payload.get("title", "2026年高中数学模拟考试试卷")
-        subtitle = payload.get("subtitle", "")
-        paper_type = payload.get("paper_type", "exam_19")
-        target = payload.get("target", "paper")  # "paper" or "sheet"
-        include_answers = payload.get("include_answers", False)
-        show_secret = payload.get("show_secret", True)
-        show_notice = payload.get("show_notice", True)
-        questions_input = payload.get("questions", [])
-        questions_data = _prepare_paper_export_questions(questions_input, db)
-                
-        if target == "sheet":
-            tex_content = build_answer_sheet_latex(title, subtitle, questions_data)
-        else:
-            tex_content = build_latex_document(title, subtitle, paper_type, questions_data, include_answers=include_answers, show_secret=show_secret, show_notice=show_notice, question_types=METADATA_CACHE.get("question_types", []), section_order=payload.get("section_order"))
-
-        preflight, image_paths = preflight_paper_export(questions_data,
-            {"answer_sheet" if target == "sheet" else "paper": tex_content},
-            target="pdf", uploads_dir=UPLOAD_DIR, upload_url_prefix=UPLOAD_DIR_REL)
-        pdf_bytes, log_or_err = compile_tex_to_pdf(tex_content, image_paths)
-        
-        if pdf_bytes:
-            filename = f"sheet_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf" if target == "sheet" else f"paper_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
-            return Response(content=pdf_bytes, media_type="application/pdf", headers={
-                "X-Export-Preflight-ID": preflight["id"],
-                "Content-Disposition": f'inline; filename="{filename}"'
-            })
-        else:
-            diagnostic = explain_latex_compile_error(log_or_err, tex_content)
-            diagnostic["document"] = "答题卡" if target == "sheet" else ("参考答案与解析" if include_answers else "试卷正文")
-            return JSONResponse(
-                content={
-                    "status": "error",
-                    "message": diagnostic.get("summary", "PDF 编译失败"),
-                    "diagnostic": diagnostic,
-                    "preflight": preflight,
-                },
-                status_code=400,
-            )
-    except ExportPreflightError as e:
-        return JSONResponse(content={"status": "error", "message": str(e), "preflight": e.report}, status_code=400)
-    except PaperExportValidationError as e:
-        return JSONResponse(content={"status": "error", "message": str(e)}, status_code=400)
-    except Exception as e:
-        return JSONResponse(content={"status": "error", "message": f"编译 PDF 异常: {str(e)}"}, status_code=500)
+export_paper_pdf = paper_export_api.export_paper_pdf  # 兼容 main.export_paper_pdf 直调与 monkeypatch
 
 
-@app.get("/api/runtime/pandoc/status")
-def get_pandoc_runtime_status():
-    """Report whether Word-native formula conversion is currently available."""
-    install_state = PANDOC_INSTALL_MANAGER.snapshot()
-    if install_state.get("status") in {"queued", "downloading", "verifying"}:
-        return {"status": "success", "pandoc": install_state}
-    return {"status": "success", "pandoc": pandoc_status()}
+get_pandoc_runtime_status = system_api.get_pandoc_runtime_status  # 兼容 main.get_pandoc_runtime_status 直调与 monkeypatch
 
 
-@app.post("/api/runtime/pandoc/install")
-def install_pandoc_runtime():
-    """Start or join the single verified app-local Pandoc installation task."""
-    state = PANDOC_INSTALL_MANAGER.ensure()
-    status_code = 200 if state.get("status") == "ready" else 202
-    return JSONResponse(
-        status_code=status_code,
-        content={"status": "success", "pandoc": state},
-    )
+install_pandoc_runtime = system_api.install_pandoc_runtime  # 兼容 main.install_pandoc_runtime 直调与 monkeypatch
 
 
-@app.get("/api/runtime/pandoc/install/{task_id}")
-def get_pandoc_install_status(task_id: str):
-    state = PANDOC_INSTALL_MANAGER.snapshot()
-    if not state.get("task_id") or state.get("task_id") != task_id:
-        return JSONResponse(
-            status_code=404,
-            content={"status": "error", "message": "Pandoc 安装任务不存在或已过期。"},
-        )
-    return {"status": "success", "pandoc": state}
+get_pandoc_install_status = system_api.get_pandoc_install_status  # 兼容 main.get_pandoc_install_status 直调与 monkeypatch
 
 
-@app.post("/api/paper/export/word")
-def export_paper_word(payload: dict, db: Session = Depends(get_db)):
-    """导出包含试卷正文与含答案解析两个 Word 文件的 ZIP 压缩包。"""
-    try:
-        title = payload.get("title", "2026年高中数学模拟考试试卷")
-        subtitle = payload.get("subtitle", "")
-        paper_type = payload.get("paper_type", "exam")
-        show_secret = payload.get("show_secret", True)
-        show_notice = payload.get("show_notice", True)
-        questions_input = payload.get("questions", [])
-        as_single_docx = bool(payload.get("as_single_docx", False))
-        include_answers = bool(payload.get("include_answers", False))
-        questions_data = _prepare_paper_export_questions(questions_input, db)
-
-        from urllib.parse import quote
-        safe_title = re.sub(r'[/\\?%*:|"<>]', "_", title.strip()) or "试卷"
-
-        if as_single_docx:
-            docx_bytes, diagnostics = build_word_document(
-                title,
-                subtitle,
-                paper_type,
-                questions_data,
-                include_answers=include_answers,
-                show_secret=show_secret,
-                show_notice=show_notice,
-                uploads_dir=UPLOAD_DIR,
-                question_types=METADATA_CACHE.get("question_types", []),
-                section_order=payload.get("section_order"),
-            )
-            suffix = "_含答案与解析" if include_answers else ""
-            filename = f"{safe_title}{suffix}.docx"
-            encoded_filename = quote(filename)
-            return Response(
-                content=docx_bytes,
-                media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                headers={
-                    "Content-Disposition": f"attachment; filename=\"paper.docx\"; filename*=utf-8''{encoded_filename}",
-                    "X-Word-Native-Formulas": str(diagnostics.get("native_formulas", 0)),
-                    "X-Word-Fallback-Formulas": str(diagnostics.get("fallback_formulas", 0)),
-                    "X-Word-Failed-Formulas": str(diagnostics.get("failed_formulas", 0)),
-                    "X-Word-Missing-Images": str(diagnostics.get("missing_images", 0)),
-                    "X-Word-Answer-Card-Omitted": "1" if diagnostics.get("answer_card_omitted") else "0",
-                },
-            )
-
-        # Default: build clean student docx and full teacher docx with answers into a ZIP bundle
-        main_docx, main_diag = build_word_document(
-            title,
-            subtitle,
-            paper_type,
-            questions_data,
-            include_answers=False,
-            show_secret=show_secret,
-            show_notice=show_notice,
-            uploads_dir=UPLOAD_DIR,
-            question_types=METADATA_CACHE.get("question_types", []),
-            section_order=payload.get("section_order"),
-        )
-        ans_docx, ans_diag = build_word_document(
-            title,
-            subtitle,
-            paper_type,
-            questions_data,
-            include_answers=True,
-            show_secret=show_secret,
-            show_notice=show_notice,
-            uploads_dir=UPLOAD_DIR,
-            question_types=METADATA_CACHE.get("question_types", []),
-            section_order=payload.get("section_order"),
-        )
-
-        zip_bytes = create_word_bundle_zip(title, main_docx, ans_docx)
-        filename = f"{safe_title}_Word打包.zip"
-        encoded_filename = quote(filename)
-        return Response(
-            content=zip_bytes,
-            media_type="application/zip",
-            headers={
-                "Content-Disposition": f"attachment; filename=\"paper_word_bundle.zip\"; filename*=utf-8''{encoded_filename}",
-                "X-Word-Native-Formulas": str(main_diag.get("native_formulas", 0) + ans_diag.get("native_formulas", 0)),
-                "X-Word-Fallback-Formulas": str(main_diag.get("fallback_formulas", 0) + ans_diag.get("fallback_formulas", 0)),
-                "X-Word-Failed-Formulas": str(main_diag.get("failed_formulas", 0) + ans_diag.get("failed_formulas", 0)),
-                "X-Word-Missing-Images": str(main_diag.get("missing_images", 0) + ans_diag.get("missing_images", 0)),
-                "X-Word-Answer-Card-Omitted": "1" if main_diag.get("answer_card_omitted") else "0",
-            },
-        )
-    except PaperExportValidationError as e:
-        return JSONResponse(
-            content={"status": "error", "message": str(e)}, status_code=400
-        )
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"生成 Word 试卷包失败: {str(e)}"},
-            status_code=500,
-        )
+export_paper_word = paper_export_api.export_paper_word  # 兼容 main.export_paper_word 直调与 monkeypatch
 
 # ----------------- Mount Static Folder last to allow API override -----------------
 app.mount("/static", RetainedUploadStaticFiles(

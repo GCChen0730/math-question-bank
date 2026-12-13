@@ -40,8 +40,8 @@ def test_qa_data_has_unique_traceable_entries_and_ships_with_scripts():
             assert data['period']['start'] <= source['date'] <= data['period']['end']
     index = (ROOT / 'static/index.html').read_text(encoding='utf-8')
     assert index.index('/static/js/qa-data.js') < index.index('/static/js/qa.js')
-    route = (ROOT / 'main.py').read_text(encoding='utf-8')
-    assert '"qa-data.js"' in route and '"qa.js"' in route
+    route = (ROOT / 'mathbank' / 'static_pages_api.py').read_text(encoding='utf-8')
+    assert "qa-data.js" in route and "qa.js" in route
     script = (ROOT / 'static/js/qa.js').read_text(encoding='utf-8')
     assert '.innerHTML' not in script and '.textContent' in script
     assert 'fetch(' not in script and 'localStorage' not in script
