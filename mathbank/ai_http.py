@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional, Protocol
 import requests
 
 from .ai_responses import ResponsesAdapter, responses_payload
+from . import call_ledger
 
 
 class ChatProviderConfig(Protocol):
@@ -91,6 +92,7 @@ def post_chat_completion(
     provider_name: Optional[str] = None,
     retry_connection: bool = True,
     allow_redirects: bool = True,
+    idempotency_key: Optional[str] = None,
 ):
     """Send one OpenAI-compatible chat completion request.
 
@@ -117,10 +119,41 @@ def post_chat_completion(
     if not allow_redirects:
         request_kwargs["allow_redirects"] = False
 
-    response = robust_request_post(
-        provider.chat_completions_url,
-        **request_kwargs,
+    entry_id = call_ledger.begin_call(
+        provider=getattr(provider, "provider_label", "") or "",
+        model=payload.get("model") if isinstance(payload.get("model"), str) else "",
+        stream=bool(stream or use_responses),
+        idempotency_key=idempotency_key,
     )
+    try:
+        response = robust_request_post(
+            provider.chat_completions_url,
+            **request_kwargs,
+        )
+    except BaseException as exc:
+        call_ledger.finish_call(
+            entry_id, status="failed", error_type=type(exc).__name__
+        )
+        raise
+    call_ledger.attach_entry(response, entry_id)
+    usage = None
+    if (
+        response.status_code == 200
+        and not stream
+        and not use_responses
+    ):
+        try:
+            body = response.json()
+            if isinstance(body, dict):
+                usage = body.get("usage")
+        except Exception:
+            usage = None
+    if response.status_code == 200:
+        call_ledger.finish_call(entry_id, status="succeeded", usage=usage)
+    else:
+        call_ledger.finish_call(
+            entry_id, status="failed", error_type=f"HTTP {response.status_code}"
+        )
     if check_status and response.status_code != 200:
         display_name = provider_name or provider.provider_label
         # Provider bodies can echo prompt fragments or internal diagnostics.

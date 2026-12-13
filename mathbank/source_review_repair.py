@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 
-from mathbank import prompts
+from mathbank import call_ledger, prompts
 from mathbank.ai_providers import apply_model_thinking_policy
 from mathbank.document_requests import DOCUMENT_AI_TIMEOUT_SECONDS
 from mathbank.source_review_images import _references
@@ -100,6 +100,17 @@ def repair_verified_differences(items, decisions, *, provider, request, attachme
     """
     result = {"outputs": {}, "decisions": {}, "repairs": {}, "calls": 0,
               "repair_calls": 0, "recheck_calls": 0, "usage": {}}
+    if call_ledger.budget_exhausted():
+        result["status"] = "budget_exhausted"
+        result["notes"] = ["模型调用预算已用尽，已跳过自动修正；未发起付费请求。"]
+        for item in items:
+            decision = decisions.get(item["id"], {})
+            if decision.get("decision") == "different":
+                result["repairs"][item["id"]] = {
+                    "status": "stopped", "attempts": 0, "history": [],
+                    "reason": "模型调用预算已用尽，未尝试自动修正。",
+                }
+        return result
     current, latest, seen = {}, {}, {}
     for item in items:
         identifier = item["id"]
@@ -130,13 +141,19 @@ def repair_verified_differences(items, decisions, *, provider, request, attachme
         cap_key = "max_completion_tokens" if "max_completion_tokens" in payload else "max_tokens"
         payload[cap_key] = max_output_tokens
         payload.pop("max_tokens" if cap_key == "max_completion_tokens" else "max_completion_tokens", None)
+        if call_ledger.budget_exhausted():
+            raise RepairStopped("模型调用预算已用尽，已保留原题文并停止自动修正。")
         budget["remaining"] -= 1
         result["calls"] += 1
         result[phase + "_calls"] += 1
         try:
-            response = request(provider, payload, timeout=timeout_seconds, check_status=False, retry_connection=False)
+            with call_ledger.stage_scope("source_review_" + phase):
+                response = request(provider, payload, timeout=timeout_seconds,
+                                   check_status=False, retry_connection=False)
         except TaskCancelled:
             raise
+        except call_ledger.CallBudgetExhausted as exc:
+            raise RepairStopped("模型调用预算已用尽，已保留原题文并停止自动修正。") from exc
         except Exception as exc:
             result['request_failure'] = {'phase': phase, 'code': 'transport_error',
                                          'error_type': type(exc).__name__}

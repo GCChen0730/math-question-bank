@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
+from mathbank import call_ledger
 from mathbank.ai_http import post_chat_completion
 from mathbank.ai_json import parse_ai_json
 from mathbank.ai_providers import apply_model_thinking_policy, apply_structured_output_policy, resolve_ocr_provider
@@ -398,7 +399,7 @@ def _request_independent_layouts(
     try:
         for job in jobs:
             check_request_cancelled()
-            future = executor.submit(worker, job)
+            future = executor.submit(call_ledger.copy_context().run, worker, job)
             future.add_done_callback(observe)
             futures.append(future)
         completed = 0

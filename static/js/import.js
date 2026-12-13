@@ -2836,6 +2836,20 @@
             });
         }
 
+        function callLedgerSummary(ledgerSource) {
+            const ledger = ledgerSource && typeof ledgerSource === 'object' ? ledgerSource.call_ledger : null;
+            if (!ledger || typeof ledger !== 'object') return '';
+            const calls = Number(ledger.calls);
+            if (!Number.isSafeInteger(calls) || calls < 0) return '';
+            const usage = (ledger.usage && typeof ledger.usage === 'object') ? ledger.usage : {};
+            const prompt = Number.isSafeInteger(usage.prompt_tokens) && usage.prompt_tokens >= 0 ? usage.prompt_tokens : null;
+            const completion = Number.isSafeInteger(usage.completion_tokens) && usage.completion_tokens >= 0 ? usage.completion_tokens : null;
+            const failed = Number.isSafeInteger(ledger.failed_calls) && ledger.failed_calls > 0 ? ledger.failed_calls : 0;
+            const tokenPart = (prompt !== null || completion !== null)
+                ? `，已知 token：输入 ${prompt === null ? 0 : prompt} / 输出 ${completion === null ? 0 : completion}` : '';
+            return `本次任务模型调用 ${calls} 次${failed ? `（失败 ${failed} 次）` : ''}${tokenPart}。`;
+        }
+
         function pdfLayoutReportSummary(layout, report) {
             if (!layout || typeof layout !== 'object') return '';
             const count = key => {
@@ -5454,7 +5468,9 @@
                             }
                         }
                         appendSourceIntegrityLog(task.diagnostics);
-                        
+                        const ledgerSummary = callLedgerSummary(task);
+                        if (ledgerSummary) appendImportLog(ledgerSummary, 'info');
+
                         renderParsedQuestionsList(parsedQuestionsData, {diagnostics: task.diagnostics,
                             partial: task.partial === true, saveDraft: !workingCopyRestore});
                         renderSourceIntegrityReport(task.diagnostics);
@@ -5511,6 +5527,8 @@
                             document.getElementById('importSubLoadingText').textContent =
                                 (localDraft ? '首次识图稿与本地题卡已保留。' : '逐页提取已经完成，整卷拆题未完成。') + splittingSummary;
                         }
+                        const errorLedgerSummary = callLedgerSummary(task);
+                        if (errorLedgerSummary) appendImportLog(errorLedgerSummary, 'info');
                         
                         const loadingIcon = document.querySelector('#importLoadingState .fa-circle-notch, #importLoadingState .fa-spinner');
                         if (loadingIcon) {

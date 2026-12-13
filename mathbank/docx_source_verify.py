@@ -16,6 +16,7 @@ import os
 import re
 
 from mathbank import prompts
+from mathbank import call_ledger
 from mathbank.ai_http import post_chat_completion
 from mathbank.ai_providers import apply_model_thinking_policy, resolve_ocr_provider
 from mathbank.asset_security import resolve_upload_asset
@@ -480,6 +481,17 @@ def verify_docx_source_suspicions(questions, diagnostics, source, evidence, *, c
     if not candidates:
         report['skipped'] = required
         return report
+    if call_ledger.budget_exhausted():
+        report.update(status='budget_exhausted', skipped=required,
+                      notes=['模型调用预算已用尽，已跳过原页疑点核对；未发起付费请求。'])
+        for item in candidates:
+            report['skipped_reasons'].append({
+                'question_index': item['question_index'],
+                'source_number': item['source_number'],
+                'code': 'budget_limit',
+                'reason': '模型调用预算已用尽，本题未请求视觉模型，已保留原提示。',
+            })
+        return report
     from mathbank.docx_source_evidence import validate_docx_body_render_evidence
     if not validate_docx_body_render_evidence(evidence):
         report.update(status='unavailable', skipped=required,
@@ -591,8 +603,9 @@ def verify_docx_source_suspicions(questions, diagnostics, source, evidence, *, c
             payload.pop('max_tokens' if cap_key == 'max_completion_tokens' else 'max_completion_tokens', None)
             check_cancelled()
             report['calls'] += 1
-            response = post_chat_completion(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
-                                            check_status=False, retry_connection=False)
+            with call_ledger.stage_scope('docx_source_verify'):
+                response = post_chat_completion(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
+                                                check_status=False, retry_connection=False)
             check_cancelled()
             check_render_evidence()
             if response.status_code != 200:
