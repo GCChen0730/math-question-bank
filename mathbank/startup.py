@@ -144,3 +144,75 @@ def start_startup_cleanup(host):
     except Exception as exc:
         print(f'[Duplicate Index] Background backfill failed (type={type(exc).__name__}); duplicate checks will report partial coverage.')
     host.print_optional_tool_diagnostics()
+
+
+# ---- 以下由 main.py 迁入（生命周期、安全中间件与启动序列）----
+
+from contextlib import asynccontextmanager
+
+_host = None
+
+
+def bind_host(host) -> None:
+    """Register the main module for late-bound name resolution."""
+    global _host
+    _host = host
+
+
+def early_bootstrap() -> None:
+    """运行锁 -> 数据库初始化。顺序由 test_server_holds_restore_runtime_lock_before_database_initialization 守护。"""
+    _host._RUNTIME_LOCK = None if _host.IS_TESTING else _host.acquire_runtime_lock()
+    if _host._RUNTIME_LOCK is not None:
+        import atexit
+        atexit.register(_host._RUNTIME_LOCK.close)
+    _host.init_db()
+
+
+@asynccontextmanager
+async def app_lifespan(_app: '_host.FastAPI'):
+    """在模块完整导入后再启动低优先级维护任务。"""
+    if _host.IS_TESTING:
+        yield
+        return
+    from mathbank.tiered_storage import get_storage
+    tiered_storage = get_storage()
+    if tiered_storage:
+
+        def storage_busy():
+            from mathbank.tiered_storage import document_workers_busy
+            return document_workers_busy(_host.DOCUMENT_TASKS._records)
+        tiered_storage.start(busy=storage_busy)
+    if (_host.SYSTEM_GENERATED_DIR / 'library_transfer_tasks').is_dir():
+        _host._library_transfer_tasks()
+    _host.DOCUMENT_TASKS.start_maintenance(interval_seconds=60.0)
+    project_service = _host._document_project_service()
+    if project_service:
+        project_service.migrate_tasks(_host.copy.deepcopy(_host.get_current_curriculum()))
+        _host._DOCUMENT_PROJECT_STOP.clear()
+        _host.threading.Thread(target=_host._maintain_document_projects, name='mathbank-project-cleanup', daemon=True).start()
+    _host.threading.Thread(target=_host.start_startup_cleanup, name='mathbank-post-startup-maintenance', daemon=True).start()
+    try:
+        yield
+    finally:
+        if tiered_storage:
+            import asyncio
+            await asyncio.to_thread(tiered_storage.close)
+        _host._DOCUMENT_PROJECT_STOP.set()
+        if _host._LIBRARY_TRANSFER_TASKS is not None:
+            import asyncio
+            await asyncio.to_thread(_host._LIBRARY_TRANSFER_TASKS.close)
+        if _host.DATABASE_EXPORT_QUEUE.started:
+            import asyncio
+            await asyncio.to_thread(_host.DATABASE_EXPORT_QUEUE.close)
+        _host.DOCUMENT_TASKS.shutdown(wait=False)
+
+async def security_and_heartbeat_middleware(request: '_host.Request', call_next):
+    _host.LAST_ACTIVE_TIME = _host.time.time()
+    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        if request.url.path != '/api/heartbeat':
+            token = request.headers.get('X-Local-Token')
+            if not token or not _host.secrets.compare_digest(token, _host.LOCAL_TOKEN):
+                print(f'[Security Alert] Blocked {request.method} {request.url.path} - invalid local token')
+                return _host.JSONResponse(status_code=403, content={'status': 'error', 'message': 'Forbidden: Invalid or missing local token.'})
+    response = await call_next(request)
+    return response

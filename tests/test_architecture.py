@@ -235,14 +235,14 @@ def test_backend_modules_and_cli_tools_live_in_packages():
 
 
 def test_server_holds_restore_runtime_lock_before_database_initialization():
-    main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
+    startup_source = (PROJECT_ROOT / "mathbank" / "startup.py").read_text(encoding="utf-8")
 
-    lock_call = main_source.index(
-        "_RUNTIME_LOCK = None if IS_TESTING else acquire_runtime_lock()"
+    lock_call = startup_source.index(
+        "_RUNTIME_LOCK = None if _host.IS_TESTING else _host.acquire_runtime_lock()"
     )
-    database_init = main_source.index("\ninit_db()", lock_call)
+    database_init = startup_source.index("\n    _host.init_db()", lock_call)
     assert lock_call < database_init
-    assert "atexit.register(_RUNTIME_LOCK.close)" in main_source[lock_call:database_init]
+    assert "atexit.register(_host._RUNTIME_LOCK.close)" in startup_source[lock_call:database_init]
 
 
 def test_lifespan_owns_post_startup_maintenance(monkeypatch):

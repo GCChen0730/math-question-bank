@@ -418,11 +418,8 @@ _METADATA_SAVE_LOCK = threading.Lock()
 # CLI takes the same lock, so a manually started uvicorn process is protected
 # even when no launcher PID file exists.  Unit tests use isolated databases and
 # exercise the lock helper directly instead of holding the production lock.
-_RUNTIME_LOCK = None if IS_TESTING else acquire_runtime_lock()
-if _RUNTIME_LOCK is not None:
-    atexit.register(_RUNTIME_LOCK.close)
-
-# Initialize DB
+startup.bind_host(sys.modules[__name__])
+startup.early_bootstrap()
 init_db()
 
 
@@ -469,57 +466,7 @@ def load_or_create_local_token() -> str:
 LOCAL_TOKEN = load_or_create_local_token()
 
 
-@asynccontextmanager
-async def app_lifespan(_app: FastAPI):
-    """在模块完整导入后再启动低优先级维护任务。"""
-
-    if IS_TESTING:
-        yield
-        return
-
-    from mathbank.tiered_storage import get_storage
-    tiered_storage = get_storage()
-    if tiered_storage:
-        def storage_busy():
-            # Snapshot references without acquiring the task/lifecycle locks in
-            # reverse order. Historical interrupted records have no live future.
-            from mathbank.tiered_storage import document_workers_busy
-            return document_workers_busy(DOCUMENT_TASKS._records)
-        tiered_storage.start(busy=storage_busy)
-
-    if (SYSTEM_GENERATED_DIR / "library_transfer_tasks").is_dir():
-        # Recover durable receipts before accepting requests, without replaying
-        # any previously queued or potentially committed import.
-        _library_transfer_tasks()
-    DOCUMENT_TASKS.start_maintenance(interval_seconds=60.0)
-    project_service = _document_project_service()
-    if project_service:
-        project_service.migrate_tasks(copy.deepcopy(get_current_curriculum()))
-        _DOCUMENT_PROJECT_STOP.clear()
-        threading.Thread(target=_maintain_document_projects, name="mathbank-project-cleanup", daemon=True).start()
-    threading.Thread(
-        target=start_startup_cleanup,
-        name="mathbank-post-startup-maintenance",
-        daemon=True,
-    ).start()
-    try:
-        yield
-    finally:
-        if tiered_storage:
-            import asyncio
-            await asyncio.to_thread(tiered_storage.close)
-        _DOCUMENT_PROJECT_STOP.set()
-        if _LIBRARY_TRANSFER_TASKS is not None:
-            import asyncio
-
-            # Accepted append operations drain before the service exits. A
-            # forceful external interruption is recovered without replay.
-            await asyncio.to_thread(_LIBRARY_TRANSFER_TASKS.close)
-        if DATABASE_EXPORT_QUEUE.started:
-            import asyncio
-
-            await asyncio.to_thread(DATABASE_EXPORT_QUEUE.close)
-        DOCUMENT_TASKS.shutdown(wait=False)
+app_lifespan = startup.app_lifespan  # FastAPI lifespan + 兼容 main.app_lifespan
 
 
 app = FastAPI(title="本地化数学题库管理系统 API", lifespan=app_lifespan)
@@ -577,24 +524,7 @@ app.add_middleware(
 # ----------------- Heartbeat & Security Middleware -----------------
 LAST_ACTIVE_TIME = time.time()
 
-@app.middleware("http")
-async def security_and_heartbeat_middleware(request: Request, call_next):
-    global LAST_ACTIVE_TIME
-    LAST_ACTIVE_TIME = time.time()
-    
-    # Verify local security token for modifying operations
-    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-        if request.url.path != "/api/heartbeat":
-            token = request.headers.get("X-Local-Token")
-            if not token or not secrets.compare_digest(token, LOCAL_TOKEN):
-                print(f"[Security Alert] Blocked {request.method} {request.url.path} - invalid local token")
-                return JSONResponse(
-                    status_code=403,
-                    content={"status": "error", "message": "Forbidden: Invalid or missing local token."}
-                )
-                
-    response = await call_next(request)
-    return response
+app.middleware("http")(startup.security_and_heartbeat_middleware)
 
 api_heartbeat = system_api.api_heartbeat  # 兼容 main.api_heartbeat 直调与 monkeypatch
 
