@@ -73,6 +73,8 @@ from mathbank.database import (
 from mathbank.sub_knowledge import detect_curriculum_version, normalize_sub_knowledge
 from mathbank import document_pipeline, paper_selection_pipeline, question_write
 from mathbank import question_assets, question_duplicate_service
+from mathbank import knowledge_api
+from mathbank import questions_api
 from mathbank import library_transfer_api
 from mathbank import latex_diagnostics
 from mathbank import paper_helper
@@ -521,6 +523,12 @@ async def app_lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="本地化数学题库管理系统 API", lifespan=app_lifespan)
+# ----------------- 域路由注册（组件化） -----------------
+knowledge_api.bind_host(sys.modules[__name__])
+app.include_router(knowledge_api.router)
+questions_api.bind_host(sys.modules[__name__])
+app.include_router(questions_api.router)
+
 from mathbank.tiered_storage import StorageActivityMiddleware
 app.add_middleware(StorageActivityMiddleware)
 
@@ -1489,36 +1497,10 @@ def serialize_curriculum_write(function):
     return metadata_config.serialize_curriculum_write(sys.modules[__name__], function)
 
 
-@app.get("/api/knowledge-points")
-def knowledge_point_catalog(
-    q: str = "", version_code: Optional[str] = None,
-    compulsory: str = "", chapter: str = "", knowledge: str = "",
-    limit: int = 700, offset: int = 0, db: Session = Depends(get_db),
-):
-    try:
-        return list_catalog(
-            db, version_code=version_code or get_active_version_code(), q=q,
-            compulsory=compulsory, chapter=chapter, knowledge=knowledge,
-            limit=limit, offset=offset,
-        )
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+knowledge_point_catalog = knowledge_api.knowledge_point_catalog  # 兼容 main.knowledge_point_catalog 直调与 monkeypatch
 
 
-@app.post("/api/knowledge-points")
-def create_knowledge_point(
-    payload: dict, background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
-):
-    require_expected_curriculum_version(payload.get("expected_version_code"))
-    try:
-        result = create_local_point(db, payload)
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"创建知识点失败: {exc}") from exc
-    schedule_database_export(background_tasks, operation="create_knowledge_point")
-    return result
+create_knowledge_point = knowledge_api.create_knowledge_point  # 兼容 main.create_knowledge_point 直调与 monkeypatch
 
 
 @app.post("/api/library-transfer/preview")
@@ -1726,114 +1708,7 @@ app.include_router(create_agent_router(
 ))
 
 
-@app.get("/api/questions")
-def list_questions(
-    q: str = None,
-    search: str = None,
-    search_rule: Optional[List[str]] = Query(None),
-    compulsory: str = None,
-    category_compulsory: str = None,
-    chapter: str = None,
-    category_chapter: str = None,
-    knowledge: str = None,
-    category_knowledge: str = None,
-    include_sub_knowledge: bool = False,
-    sub_knowledge: Optional[List[str]] = Query(None),
-    sub_knowledge_mode: str = "any",
-    knowledge_point_codes: Optional[List[str]] = Query(None),
-    knowledge_point_mode: str = "any",
-    knowledge_point_role: str = "main",
-    knowledge_point_status: str = "all",
-    knowledge_point_unlabeled: bool = False,
-    qtype: str = None,
-    question_type: str = None,
-    difficulty: str = None,
-    source: str = None,
-    page: Optional[int] = None,
-    page_size: int = 20,
-    sort: str = "desc",
-    db: Session = Depends(get_db)
-):
-    search_q = q or search
-    comp_val = compulsory or category_compulsory
-    chap_val = chapter or category_chapter
-    know_val = knowledge or category_knowledge
-    type_val = qtype or question_type
-
-    # Pin the DB and the effective textbook version together, then release the
-    # settings lock before the potentially longer text search.
-    with _METADATA_SAVE_LOCK:
-        read_snapshot = QuestionReadSnapshot(db)
-        active_version = get_active_version_code()
-    try:
-        query = db.query(Question)
-        if page is not None:
-            query = query.options(*question_summary_load_options())
-        else:
-            # Legacy consumers of the unpaginated API retain full evidence.
-            query = query.options(
-                selectinload(Question.curriculum_mappings).selectinload(QuestionCurriculum.sub_knowledge_rows),
-                selectinload(Question.knowledge_points),
-            )
-
-        from mathbank.question_ordering import library_list_order
-        from mathbank.question_search import (
-            apply_question_search, apply_question_search_rules, decode_question_search_rule,
-            MAX_SEARCH_RULES,
-        )
-
-        query = apply_question_search(query, search_q, order_plan=read_snapshot.order_plan)
-        try:
-            if search_rule and len(search_rule) > MAX_SEARCH_RULES:
-                raise ValueError(f"最多可添加 {MAX_SEARCH_RULES} 条关键词条件")
-            query = apply_question_search_rules(query, [decode_question_search_rule(rule) for rule in search_rule or []])
-            paths = [json.loads(path) for path in (sub_knowledge or [])]
-            query = apply_curriculum_filters(
-                query, comp_val, chap_val, know_val,
-                include_sub_knowledge=include_sub_knowledge,
-                sub_knowledge=paths, sub_knowledge_mode=sub_knowledge_mode,
-            )
-            query = apply_knowledge_point_filters(
-                query, knowledge_point_codes or [], match_mode=knowledge_point_mode,
-                role_scope=knowledge_point_role, status_scope=knowledge_point_status,
-                unlabeled=knowledge_point_unlabeled,
-            )
-        except (ValueError, TypeError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if type_val:
-            query = query.filter(Question.question_type == type_val)
-        if difficulty:
-            query = query.filter(Question.difficulty == difficulty)
-        if source:
-            query = query.filter(Question.source.like(f"%{source}%"))
-
-        descending = str(sort).lower() != "asc"
-        if page is not None:
-            result = page_questions(
-                query, read_snapshot, page=page, page_size=page_size,
-                descending=descending, single_scan=bool(search_rule or str(search_q or "").strip()),
-            )
-            questions = result.items
-        else:
-            questions = query.order_by(*library_list_order(
-                db, descending=descending, order_plan=read_snapshot.order_plan)).all()
-        refs_by_id = reference_payloads(db, questions, read_snapshot=read_snapshot)
-        seq_map = read_snapshot.sequences([item.id for item in questions])
-        items = [
-            {**item.to_summary_dict(active_version, compact_knowledge_points=page is not None),
-             "question_references": refs_by_id.get(item.id, []),
-             "seq_num": seq_map.get(item.id), "version_code": active_version,
-             "active_version_code": active_version}
-            for item in questions
-        ]
-        if page is None:
-            return items
-        return {
-            "items": items, "total": result.total, "page": result.page,
-            "page_size": result.page_size, "total_pages": result.total_pages,
-        }
-    finally:
-        read_snapshot.close()
+list_questions = questions_api.list_questions  # 兼容 main.list_questions 直调与 monkeypatch
 
 def _duplicate_payload_list(value, *, field_name: str, max_items: int=50):
     return question_duplicate_service._duplicate_payload_list(sys.modules[__name__], value, field_name=field_name, max_items=max_items)
@@ -1847,44 +1722,13 @@ def _prompt_visible_image_paths(question: Question) -> list[str]:
     return question_duplicate_service._prompt_visible_image_paths(sys.modules[__name__], question)
 
 
-@app.post("/api/questions/check-duplicates")
-def check_question_duplicates(payload: dict, db: Session=Depends(get_db)):
-    return question_duplicate_service.check_question_duplicates(sys.modules[__name__], payload, db)
+check_question_duplicates = questions_api.check_question_duplicates  # 兼容 main.check_question_duplicates 直调与 monkeypatch
 
 
-@app.get("/api/questions/association-candidates")
-def list_association_candidates(
-    q: str = "",
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1),
-    exclude_id: Optional[int] = Query(None, ge=1),
-    seq_num: Optional[int] = Query(None, ge=1),
-    question_id: Optional[int] = Query(None, ge=1),
-    db: Session = Depends(get_db),
-):
-    result = find_association_candidates(
-        db, q=q, page=page, page_size=page_size, exclude_id=exclude_id,
-        seq_num=seq_num, question_id=question_id,
-    )
-    sequences = get_seq_mapping(db, [item["id"] for item in result["items"]])
-    for item in result["items"]:
-        item["seq_num"] = sequences.get(item["id"])
-    return result
+list_association_candidates = questions_api.list_association_candidates  # 兼容 main.list_association_candidates 直调与 monkeypatch
 
 
-@app.get("/api/questions/{question_id}")
-def get_question(question_id: int, db: Session = Depends(get_db)):
-    q = db.query(Question).filter(Question.id == question_id).first()
-    if not q:
-        raise HTTPException(status_code=404, detail="未找到对应的题目")
-    seq_map = get_seq_mapping(db, [q.id])
-    q_dict = q.to_dict(get_active_version_code())
-    q_dict["question_references"] = reference_payloads(db, [q]).get(q.id, [])
-    q_dict["version_code"] = get_active_version_code()
-    q_dict["active_version_code"] = get_active_version_code()
-    q_dict["curriculum_mappings"] = [mapping.to_dict() for mapping in q.curriculum_mappings]
-    q_dict["seq_num"] = seq_map.get(q.id)
-    return q_dict
+get_question = questions_api.get_question  # 兼容 main.get_question 直调与 monkeypatch
 
 
 
@@ -1904,296 +1748,20 @@ def duplicate_review_required_response(db: Session, *, fingerprint, question_ids
     return question_write.duplicate_review_required_response(sys.modules[__name__], db, fingerprint=fingerprint, question_ids=question_ids, message=message, code=code)
 
 
-@app.post("/api/questions")
-@serialize_asset_lifecycle
-@serialize_curriculum_write
-@project_import_guard(lambda: DOCUMENT_PROJECTS)
-def create_question(
-    background_tasks: BackgroundTasks,
-    content: str = Form(...),
-    question_type: str = Form(...),
-    category_compulsory: str = Form(""),
-    category_chapter: str = Form(""),
-    category_knowledge: str = Form(""),
-    sub_knowledge: str = Form("[]"),
-    knowledge_points: Optional[str] = Form(None),
-    expected_version_code: Optional[str] = Form(None),
-    difficulty: str = Form(...),
-    source: str = Form(""),
-    answer_markdown: str = Form(""),
-    review: str = Form(""),
-    tikz_code: str = Form(""),
-    content_tikz_assets: Optional[str] = Form(None),
-    tikz_reference_image_path: str = Form(""),
-    answer_tikz_assets: str = Form("[]"),
-    figure_align: str = Form("right"),
-    figure_align_custom: bool = Form(False),
-    figure_size: str = Form("auto"),
-    image_layouts: str = Form("{}"),
-    tags: str = Form(""),
-    related_question_id: str = Form(""),
-    image_paths: str = Form("[]"),  # JSON array string
-    duplicate_snapshot_hash: str = Form(""),
-    duplicate_override: str = Form(""),
-    import_project_id: str = Form(""),
-    import_card_id: str = Form(""),
-    import_draft_revision: Optional[int] = Form(None),
-    db: Session = Depends(get_db)
-):
-    return question_write.create_question(
-        sys.modules[__name__],
-        background_tasks=background_tasks,
-        content=content,
-        question_type=question_type,
-        category_compulsory=category_compulsory,
-        category_chapter=category_chapter,
-        category_knowledge=category_knowledge,
-        sub_knowledge=sub_knowledge,
-        knowledge_points=knowledge_points,
-        expected_version_code=expected_version_code,
-        difficulty=difficulty,
-        source=source,
-        answer_markdown=answer_markdown,
-        review=review,
-        tikz_code=tikz_code,
-        content_tikz_assets=content_tikz_assets,
-        tikz_reference_image_path=tikz_reference_image_path,
-        answer_tikz_assets=answer_tikz_assets,
-        figure_align=figure_align,
-        figure_align_custom=figure_align_custom,
-        figure_size=figure_size,
-        image_layouts=image_layouts,
-        tags=tags,
-        related_question_id=related_question_id,
-        image_paths=image_paths,
-        duplicate_snapshot_hash=duplicate_snapshot_hash,
-        duplicate_override=duplicate_override,
-        import_project_id=import_project_id,
-        import_card_id=import_card_id,
-        import_draft_revision=import_draft_revision,
-        db=db,
-    )
+create_question = questions_api.create_question  # 兼容 main.create_question 直调与 monkeypatch
 
-@app.put("/api/questions/{question_id}")
-@serialize_asset_lifecycle
-@serialize_curriculum_write
-def update_question(
-    question_id: int,
-    background_tasks: BackgroundTasks,
-    content: str = Form(...),
-    question_type: str = Form(...),
-    category_compulsory: str = Form(""),
-    category_chapter: str = Form(""),
-    category_knowledge: str = Form(""),
-    sub_knowledge: Optional[str] = Form(None),
-    knowledge_points: Optional[str] = Form(None),
-    expected_version_code: Optional[str] = Form(None),
-    difficulty: str = Form(...),
-    source: str = Form(""),
-    answer_markdown: str = Form(""),
-    review: str = Form(""),
-    tikz_code: str = Form(""),
-    content_tikz_assets: Optional[str] = Form(None),
-    tikz_reference_image_path: str = Form(""),
-    answer_tikz_assets: str = Form("[]"),
-    figure_align: str = Form("right"),
-    figure_align_custom: Optional[bool] = Form(None),
-    figure_size: Optional[str] = Form(None),
-    image_layouts: Optional[str] = Form(None),
-    tags: str = Form(""),
-    related_question_id: str = Form(""),
-    image_paths: str = Form("[]"),
-    duplicate_snapshot_hash: str = Form(""),
-    duplicate_override: str = Form(""),
-    db: Session = Depends(get_db)
-):
-    return question_write.update_question(
-        sys.modules[__name__],
-        question_id= question_id,
-        background_tasks=background_tasks,
-        content=content,
-        question_type=question_type,
-        category_compulsory=category_compulsory,
-        category_chapter=category_chapter,
-        category_knowledge=category_knowledge,
-        sub_knowledge=sub_knowledge,
-        knowledge_points=knowledge_points,
-        expected_version_code=expected_version_code,
-        difficulty=difficulty,
-        source=source,
-        answer_markdown=answer_markdown,
-        review=review,
-        tikz_code=tikz_code,
-        content_tikz_assets=content_tikz_assets,
-        tikz_reference_image_path=tikz_reference_image_path,
-        answer_tikz_assets=answer_tikz_assets,
-        figure_align=figure_align,
-        figure_align_custom=figure_align_custom,
-        figure_size=figure_size,
-        image_layouts=image_layouts,
-        tags=tags,
-        related_question_id=related_question_id,
-        image_paths=image_paths,
-        duplicate_snapshot_hash=duplicate_snapshot_hash,
-        duplicate_override=duplicate_override,
-        db=db,
-    )
+update_question = questions_api.update_question  # 兼容 main.update_question 直调与 monkeypatch
 
-@app.post("/api/questions/{question_id}/figure_align")
-def update_question_figure_align(
-    question_id: int,
-    background_tasks: BackgroundTasks,
-    figure_align: str = Form("right"),
-    db: Session = Depends(get_db)
-):
-    db_question = db.query(Question).filter(Question.id == question_id).first()
-    if not db_question:
-        raise HTTPException(status_code=404, detail="未找到对应的题目")
-    if figure_align not in FIGURE_ALIGN_VALUES:
-        figure_align = "right"
-    db_question.figure_align = figure_align
-    db_question.figure_align_custom = True
-    db.commit()
-    db.refresh(db_question)
-    schedule_database_export(background_tasks, operation="update_figure_align")
-    return {
-        "status": "success",
-        "question_id": question_id,
-        "figure_align": figure_align,
-        "figure_align_custom": True,
-    }
+update_question_figure_align = questions_api.update_question_figure_align  # 兼容 main.update_question_figure_align 直调与 monkeypatch
 
 
-@app.post("/api/questions/{question_id}/figure_layout")
-def update_question_figure_layout(
-    question_id: int,
-    background_tasks: BackgroundTasks,
-    figure_align: str = Form(...),
-    figure_size: str = Form(...),
-    db: Session = Depends(get_db),
-):
-    db_question = db.query(Question).filter(Question.id == question_id).first()
-    if not db_question:
-        raise HTTPException(status_code=404, detail="未找到对应的题目")
-    if figure_align not in FIGURE_ALIGN_VALUES:
-        raise HTTPException(status_code=400, detail="无效的插图排版位置")
-    figure_size = str(figure_size or "").strip()
-    if figure_size not in FIGURE_SIZE_VALUES:
-        raise HTTPException(status_code=400, detail="无效的插图尺寸")
-    db_question.figure_align = figure_align
-    db_question.figure_align_custom = True
-    db_question.figure_size = figure_size
-    db.commit()
-    db.refresh(db_question)
-    schedule_database_export(background_tasks, operation="update_figure_layout")
-    return {
-        "status": "success",
-        "question_id": question_id,
-        "figure_align": db_question.figure_align,
-        "figure_align_custom": True,
-        "figure_size": normalize_figure_size(db_question.figure_size),
-    }
+update_question_figure_layout = questions_api.update_question_figure_layout  # 兼容 main.update_question_figure_layout 直调与 monkeypatch
 
-@app.get("/api/questions/{question_id}/associated")
-def get_associated_questions(question_id: int, db: Session = Depends(get_db)):
-    q = db.query(Question.id, Question.association_group_id).filter(Question.id == question_id).first()
-    if not q:
-        raise HTTPException(status_code=404, detail="未找到题目")
-        
-    grp = q.association_group_id
-    if not grp or grp.strip() == "":
-        return []
-        
-    associated = db.query(Question).options(*question_summary_load_options()).filter(
-        Question.association_group_id == grp,
-        Question.id != question_id
-    ).all()
-    
-    seq_map = get_seq_mapping(db, [item.id for item in associated])
-    refs_by_id = reference_payloads(db, associated)
-    return [{**item.to_summary_dict(get_active_version_code(), compact_knowledge_points=True), "question_references": refs_by_id.get(item.id, []), "seq_num": seq_map.get(item.id)} for item in associated]
+get_associated_questions = questions_api.get_associated_questions  # 兼容 main.get_associated_questions 直调与 monkeypatch
 
-@app.post("/api/questions/{question_id}/associate")
-def associate_questions_endpoint(
-    background_tasks: BackgroundTasks,
-    question_id: int,
-    target_id: int = Form(...),
-    db: Session = Depends(get_db)
-):
-    q1 = db.query(Question).filter(Question.id == question_id).first()
-    q2 = db.query(Question).filter(Question.id == target_id).first()
-    if not q1 or not q2:
-        raise HTTPException(status_code=404, detail="未找到对应题目")
-        
-    if q1.id == q2.id:
-        raise HTTPException(status_code=400, detail="不能自己和自己关联")
-        
-    g1 = q1.association_group_id
-    g2 = q2.association_group_id
-    
-    try:
-        if not g1 and not g2:
-            new_grp = str(uuid.uuid4())
-            q1.association_group_id = new_grp
-            q2.association_group_id = new_grp
-        elif g1 and not g2:
-            q2.association_group_id = g1
-        elif not g1 and g2:
-            q1.association_group_id = g2
-        else:
-            if g1 != g2:
-                db.query(Question).filter(Question.association_group_id == g1).update(
-                    {Question.association_group_id: g2}, synchronize_session=False
-                )
-                q1.association_group_id = g2
-                
-        db.commit()
-        
-        # Auto export database to files for Git synchronization and AI referencing (Async Background Task)
-        schedule_database_export(background_tasks, operation="associate_questions")
-        
-        return {"status": "success", "message": "关联成功"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"关联失败: {str(e)}")
+associate_questions_endpoint = questions_api.associate_questions_endpoint  # 兼容 main.associate_questions_endpoint 直调与 monkeypatch
 
-@app.delete("/api/questions/{question_id}/associated")
-def remove_association(
-    question_id: int,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db)
-):
-    """Remove a question from its association group (bidirectional)."""
-    q = db.query(Question).filter(Question.id == question_id).first()
-    if not q:
-        raise HTTPException(status_code=404, detail="未找到题目")
-
-    grp = q.association_group_id
-    if not grp or grp.strip() == "":
-        return {"status": "success", "message": "该题目无关联关系"}
-
-    try:
-        # Clear this question's group ID
-        q.association_group_id = ""
-
-        # If only one other question remains in the group, clear its group too (no point in a group of one)
-        remaining = db.query(Question).filter(
-            Question.association_group_id == grp,
-            Question.id != question_id
-        ).all()
-
-        if len(remaining) == 1:
-            remaining[0].association_group_id = ""
-
-        db.commit()
-        
-        # Auto export database to files for Git synchronization and AI referencing (Async Background Task)
-        schedule_database_export(background_tasks, operation="remove_association")
-        
-        return {"status": "success", "message": "已成功解除所有关联"}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"解除关联失败: {str(e)}")
+remove_association = questions_api.remove_association  # 兼容 main.remove_association 直调与 monkeypatch
 
 app.include_router(create_question_delete_router(
     get_question_types=lambda: METADATA_CACHE.get("question_types", []),
@@ -2224,61 +1792,17 @@ load_or_init_metadata()
 def get_active_version_code() -> str:
     return metadata_config.get_active_version_code(sys.modules[__name__])
 
-@app.get("/api/config/metadata")
-def get_metadata_config():
-    return METADATA_CACHE
+get_metadata_config = knowledge_api.get_metadata_config  # 兼容 main.get_metadata_config 直调与 monkeypatch
 
 
-@app.get("/api/config/sub-knowledge")
-def get_sub_knowledge_config(compulsory: str = None, chapter: str = None,
-                             knowledge: str = None, db: Session = Depends(get_db)):
-    version = get_active_version_code()
-    filters = {"compulsory": compulsory, "chapter": chapter, "knowledge": knowledge}
-    paths = set()
-    for comp, chapters in get_current_curriculum().items():
-        if not isinstance(chapters, dict):
-            continue
-        for chap, leaves in chapters.items():
-            if not isinstance(leaves, list):
-                continue
-            for leaf in leaves:
-                if isinstance(leaf, str) and leaf.strip():
-                    paths.add((comp, chap, leaf))
-    existing = set(db.query(QuestionSubKnowledge.compulsory, QuestionSubKnowledge.chapter,
-                            QuestionSubKnowledge.knowledge).join(QuestionCurriculum).filter(
-                                QuestionCurriculum.version_code == version).all())
-    paths.update(existing)
-    def matching(path):
-        return all(not value or path[index] == value for index, value in enumerate(filters.values()))
-    def as_dict(path):
-        return dict(zip(("compulsory", "chapter", "knowledge"), path))
-    return {
-        "version_code": version,
-        "sub_knowledge": [as_dict(path) for path in sorted(paths) if matching(path)],
-        "existing_sub_knowledge": [as_dict(path) for path in sorted(existing) if matching(path)],
-    }
+get_sub_knowledge_config = knowledge_api.get_sub_knowledge_config  # 兼容 main.get_sub_knowledge_config 直调与 monkeypatch
 
-@app.get("/api/config/curriculum-presets/{version}")
-def get_curriculum_preset_config(version: str):
-    try:
-        return get_curriculum_preset(version)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+get_curriculum_preset_config = knowledge_api.get_curriculum_preset_config  # 兼容 main.get_curriculum_preset_config 直调与 monkeypatch
 
 def route_chapter(comp: str, chap: str, know: str, target: str, *, target_curriculum=None, routing_index=None, point_codes=()) -> tuple[str, str, str]:
     return metadata_config.route_chapter(sys.modules[__name__], comp, chap, know, target, target_curriculum=target_curriculum, routing_index=routing_index, point_codes=point_codes)
 
-@app.post("/api/config/metadata")
-def save_metadata_config(
-    payload: dict,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
-):
-    # A switch updates database mirrors, a file and the process cache together.
-    # Serialize concurrent settings requests so compensation cannot replace a
-    # different request's already-committed metadata.
-    with _METADATA_SAVE_LOCK:
-        return _save_metadata_config(payload, background_tasks, db)
+save_metadata_config = knowledge_api.save_metadata_config  # 兼容 main.save_metadata_config 直调与 monkeypatch
 
 
 def _save_metadata_config(payload: dict, background_tasks: BackgroundTasks, db: Session):
