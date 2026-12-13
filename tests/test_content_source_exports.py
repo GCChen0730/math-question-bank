@@ -183,7 +183,7 @@ def test_compiler_adds_metadata_and_cache_tracks_the_notice(monkeypatch):
 def test_existing_bundle_api_uses_catalog_aware_packager_without_duplicate_files(tmp_path, monkeypatch):
     from mathbank import export_preflight
     monkeypatch.setattr(export_preflight, "EXPORT_PREFLIGHTS_DIR", tmp_path / "reports")
-    module = ast.parse((PROJECT_ROOT / "main.py").read_text())
+    module = ast.parse((PROJECT_ROOT / "mathbank" / "paper_export_api.py").read_text())
     node = next(n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == "export_paper_bundle")
     node.decorator_list = []
     from starlette.responses import Response, JSONResponse
@@ -196,7 +196,8 @@ def test_existing_bundle_api_uses_catalog_aware_packager_without_duplicate_files
                  "compile_tex_to_pdf": lambda *args: (b"pdf-result", ""), "METADATA_CACHE": {},
                  "create_full_bundle_zip_package": paper.create_full_bundle_zip_package,
                  "Response": Response, "JSONResponse": JSONResponse, "PaperExportValidationError": ValueError, "re": re}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "main.py", "exec"), namespace)
+    namespace["_host"] = type("_HostView", (), {"__getattr__": lambda self, k: namespace[k]})()
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "paper_export_api.py", "exec"), namespace)
     result = namespace["export_paper_bundle"]({"title": "验证", "paper_type": "exam_19", "questions": [{"id": 77}]}, db=None)
     assert result.status_code == 200
     with zipfile.ZipFile(BytesIO(result.body)) as archive:

@@ -40,8 +40,8 @@ def test_qa_data_has_unique_traceable_entries_and_ships_with_scripts():
             assert data['period']['start'] <= source['date'] <= data['period']['end']
     index = (ROOT / 'static/index.html').read_text(encoding='utf-8')
     assert index.index('/static/js/qa-data.js') < index.index('/static/js/qa.js')
-    route = (ROOT / 'main.py').read_text(encoding='utf-8')
-    assert '"qa-data.js"' in route and '"qa.js"' in route
+    route = (ROOT / 'mathbank' / 'static_pages_api.py').read_text(encoding='utf-8')
+    assert "qa-data.js" in route and "qa.js" in route
     script = (ROOT / 'static/js/qa.js').read_text(encoding='utf-8')
     assert '.innerHTML' not in script and '.textContent' in script
     assert 'fetch(' not in script and 'localStorage' not in script
@@ -94,7 +94,15 @@ def test_qa_search_navigation_and_responsive_layout(browser, tmp_path, viewport)
     assert not layout['overflow'] and layout['navCount'] == 6 and layout['touch'] and layout['inViewport'], layout
     browser.command('screenshot', str(tmp_path / f'qa-{viewport[0]}-light.png'))
     browser.evaluate("document.documentElement.classList.add('dark');document.body.classList.add('dark');true")
-    browser.command('wait', '--fn', "getComputedStyle(document.querySelector('#qaCategories [aria-pressed=true]')).color === getComputedStyle(document.getElementById('qaWorkspaceSection')).color && getComputedStyle(document.getElementById('qaResetFilters')).backgroundColor === getComputedStyle(document.querySelector('.qa-question')).backgroundColor")
+    # The selected category uses the same reversed ink and surface as navigation.
+    browser.command('wait', '--fn', """(() => {
+        const selected = getComputedStyle(document.querySelector('#qaCategories [aria-pressed=true]'));
+        const nav = getComputedStyle(document.getElementById('appNavQa'));
+        const reset = getComputedStyle(document.getElementById('qaResetFilters'));
+        const question = getComputedStyle(document.querySelector('.qa-question'));
+        return selected.color === nav.color && selected.backgroundColor === nav.backgroundColor
+            && selected.color !== selected.backgroundColor && reset.backgroundColor === question.backgroundColor;
+    })()""")
     browser.command('screenshot', str(tmp_path / f'qa-{viewport[0]}-dark.png'))
     browser.evaluate("document.documentElement.classList.remove('dark');document.body.classList.remove('dark');selectWorkspace('dashboard','工作台');true")
     assert browser.evaluate("document.getElementById('qaWorkspaceSection').classList.contains('hidden')")

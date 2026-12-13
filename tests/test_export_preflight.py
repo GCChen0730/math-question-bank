@@ -144,7 +144,7 @@ def test_final_copy_and_zip_boundary_reject_lost_file_and_copy_errors(sandbox, m
 
 def endpoint(name, items, sandbox, monkeypatch):
     root = Path(__file__).resolve().parents[1]
-    module = ast.parse((root / "main.py").read_text())
+    module = ast.parse((root / "mathbank" / "paper_export_api.py").read_text())
     node = next(node for node in module.body if isinstance(node, ast.FunctionDef) and node.name == name)
     node.decorator_list = []
     namespace = {"Session": object, "Depends": lambda _: None, "get_db": lambda: None,
@@ -157,8 +157,9 @@ def endpoint(name, items, sandbox, monkeypatch):
         "PaperExportValidationError": type("PaperExportValidationError", (ValueError,), {}),
         "compile_tex_to_pdf": lambda *_: pytest.fail("compiler must not run on missing images"),
         "create_tex_zip_package": lambda *_ ,**kw: pytest.fail("packager must not run on missing images"),
-        "Response": Response, "JSONResponse": JSONResponse}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "main.py", "exec"), namespace)
+        "Response": Response, "JSONResponse": JSONResponse, "re": __import__("re")}
+    namespace["_host"] = type("_HostView", (), {"__getattr__": lambda self, k: namespace[k]})()
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "paper_export_api.py", "exec"), namespace)
     return namespace[name]
 
 

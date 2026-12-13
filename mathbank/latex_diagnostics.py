@@ -518,3 +518,33 @@ def merge_ai_latex_diagnostic(local: dict[str, Any], ai_value: Any) -> dict[str,
         merged["ai_used"] = True
         merged["ai_note"] = "AI 补充解释；题号、字段及错误位置以本地编译证据为准，修改前请对照原题核实。"
     return merged
+
+
+# ---- 以下函数由 main.py 迁入（签名不变；全局引用经 host 晚绑定）----
+
+def explain_latex_compile_error(host, log_text: 'str', tex_content: 'str') -> 'dict':
+    """Explain one compile failure locally, then enrich it with the parse model."""
+    diagnostic = host.build_local_latex_diagnostic(log_text, tex_content)
+    parse_model = host.os.getenv('PREFER_PARSE_MODEL') or host.os.getenv('DEEPSEEK_PARSE_MODEL', 'deepseek-flash')
+    if diagnostic.get('kind') == 'missing_glyph':
+        diagnostic['ai_note'] = '缺字及公式写法已由本地编译日志诊断。'
+        return diagnostic
+    try:
+        provider = host.resolve_text_provider(parse_model)
+    except (ValueError, TypeError, KeyError):
+        diagnostic['ai_note'] = '试卷拆解模型配置不可用，当前显示本地诊断结果。'
+        return diagnostic
+    if not provider.api_key:
+        diagnostic['ai_note'] = '试卷拆解模型未配置，当前显示本地诊断结果。'
+        return diagnostic
+    system_prompt, user_prompt = host.build_latex_error_explanation_prompts(diagnostic)
+    payload = {'model': provider.model_name, 'messages': [{'role': 'system', 'content': system_prompt}, {'role': 'user', 'content': user_prompt}], 'response_format': {'type': 'json_object'}, 'temperature': 0.1, 'max_tokens': 1200}
+    payload = host.apply_model_thinking_policy(payload, provider=provider, task='latex_diagnostic')
+    try:
+        response = host.post_chat_completion(provider, payload, timeout=host.AI_REQUEST_TIMEOUT_SECONDS, provider_name=provider.provider_label)
+        raw_text = response.json()['choices'][0]['message']['content'].strip()
+        ai_value = host.parse_ai_json(raw_text)
+        return host.merge_ai_latex_diagnostic(diagnostic, ai_value)
+    except Exception:
+        diagnostic['ai_note'] = 'AI 暂时无法解释该错误，当前显示本地诊断结果。'
+        return diagnostic

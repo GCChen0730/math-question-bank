@@ -19,12 +19,8 @@ CLUSTER = r"\fillin\underline{▲}\fillin"
 
 
 def _normalizer():
-    tree = ast.parse((PROJECT_ROOT / "main.py").read_text())
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                    and node.name == "normalize_fillin_macro")
-    namespace = {"re": re}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), "main.py", "exec"), namespace)
-    return namespace["normalize_fillin_macro"]
+    from mathbank.fillin import normalize_fillin_macro
+    return normalize_fillin_macro
 
 
 def test_ocr_and_storage_normalizer_merge_old_blank_glyphs_after_their_conversion():

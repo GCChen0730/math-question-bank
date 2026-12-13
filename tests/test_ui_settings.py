@@ -1,6 +1,7 @@
 """Default distribution and machine-local QA opt-out, without a real database."""
 
 import ast
+from types import SimpleNamespace
 import json
 import os
 from pathlib import Path
@@ -33,7 +34,7 @@ def test_qa_local_opt_out(monkeypatch, value):
 @pytest.mark.parametrize("enabled", [True, False])
 def test_index_route_serves_visibility_and_keeps_other_workspaces(monkeypatch, enabled):
     # Execute the actual route alone so importing the app cannot touch user data.
-    source = ast.parse((ROOT / "main.py").read_text(encoding="utf-8"))
+    source = ast.parse((ROOT / "mathbank" / "static_pages_api.py").read_text(encoding="utf-8"))
     route = next(node for node in source.body if isinstance(node, ast.FunctionDef) and node.name == "read_index")
     route.decorator_list = []
     namespace = {
@@ -45,6 +46,7 @@ def test_index_route_serves_visibility_and_keeps_other_workspaces(monkeypatch, e
         "public_processing_limits": public_processing_limits,
         "paper_layout_head": paper_layout_head,
     }
+    namespace["_host"] = type("_HostView", (), {"__getattr__": lambda self, k: namespace[k]})()
     exec(compile(ast.Module(body=[route], type_ignores=[]), "index-route", "exec"), namespace)
     monkeypatch.setenv("MATHBANK_QA_ENABLED", "1" if enabled else "0")
     response = namespace["read_index"]()

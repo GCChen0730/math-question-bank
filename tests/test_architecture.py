@@ -111,25 +111,31 @@ def test_editor_identity_and_meta_preview_have_single_sources():
 
 def test_multimodal_ai_routes_use_shared_provider_resolvers():
     main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
+    pipeline_source = (PROJECT_ROOT / "mathbank" / "document_pipeline.py").read_text(encoding="utf-8")
+    ocr_service_source = (PROJECT_ROOT / "mathbank" / "ocr_service.py").read_text(encoding="utf-8")
+    tikz_compile_source = (PROJECT_ROOT / "mathbank" / "tikz_compile.py").read_text(encoding="utf-8")
+    upload_api_source = (PROJECT_ROOT / "mathbank" / "upload_api.py").read_text(encoding="utf-8")
+    ai_tools_api_source = (PROJECT_ROOT / "mathbank" / "ai_tools_api.py").read_text(encoding="utf-8")
+    combined_source = main_source + "\n" + pipeline_source + "\n" + ocr_service_source + "\n" + tikz_compile_source + "\n" + upload_api_source + "\n" + ai_tools_api_source
 
     for legacy_helper in (
         "def ocr_via_siliconflow",
         "def ocr_via_ali_bailian",
         "def ocr_via_zhongzhan",
     ):
-        assert legacy_helper not in main_source
+        assert legacy_helper not in combined_source
 
-    assert "def ocr_via_provider" in main_source
-    assert "resolve_ocr_provider(engine)" in main_source
-    assert "resolve_ocr_provider(prefer_engine)" in main_source
-    module = ast.parse(main_source)
+    assert "def ocr_via_provider" in ocr_service_source
+    assert "resolve_ocr_provider(engine)" in upload_api_source
+    assert "resolve_ocr_provider(prefer_engine)" in pipeline_source
+    module = ast.parse(pipeline_source)
     pdf_ocr = next(node for node in module.body if isinstance(node, ast.FunctionDef)
                    and node.name == "ocr_pdf_page_image")
     calls = {node.func.id for node in ast.walk(pdf_ocr)
              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     assert "resolve_ocr_provider" in calls
     assert "resolve_ocr_fallbacks" not in calls, "PDF retries must not expand across providers"
-    assert main_source.count("resolve_draw_provider(prefer_draw)") == 2
+    assert combined_source.count("resolve_draw_provider(prefer_draw)") == 2
 
 
 def test_all_text_ai_routes_parse_models_with_the_shared_effort_rules():
@@ -182,11 +188,21 @@ def test_paper_parsers_use_defensive_ai_json_parser():
     def called_functions(path, name):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
-        return {node.func.id for node in ast.walk(function)
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        called = set()
+        for node in ast.walk(function):
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Name):
+                called.add(node.func.id)
+            elif isinstance(node.func, ast.Attribute):
+                called.add(node.func.attr)
+        return called
 
-    for handler in ("parse_paper_text_internal", "ai_parse_paper"):
-        assert "parse_paper_completion" in called_functions(PROJECT_ROOT / "main.py", handler)
+    for path, handler in (
+        (PROJECT_ROOT / "mathbank" / "document_pipeline.py", "parse_paper_text_internal"),
+        (PROJECT_ROOT / "mathbank" / "document_pipeline.py", "ai_parse_paper"),
+    ):
+        assert "parse_paper_completion" in called_functions(path, handler)
     assert "parse_ai_json" in called_functions(
         PROJECT_ROOT / "mathbank" / "paper_parse.py", "parse_paper_completion"
     )
@@ -219,14 +235,14 @@ def test_backend_modules_and_cli_tools_live_in_packages():
 
 
 def test_server_holds_restore_runtime_lock_before_database_initialization():
-    main_source = (PROJECT_ROOT / "main.py").read_text(encoding="utf-8")
+    startup_source = (PROJECT_ROOT / "mathbank" / "startup.py").read_text(encoding="utf-8")
 
-    lock_call = main_source.index(
-        "_RUNTIME_LOCK = None if IS_TESTING else acquire_runtime_lock()"
+    lock_call = startup_source.index(
+        "_RUNTIME_LOCK = None if _host.IS_TESTING else _host.acquire_runtime_lock()"
     )
-    database_init = main_source.index("\ninit_db()", lock_call)
+    database_init = startup_source.index("\n    _host.init_db()", lock_call)
     assert lock_call < database_init
-    assert "atexit.register(_RUNTIME_LOCK.close)" in main_source[lock_call:database_init]
+    assert "atexit.register(_host._RUNTIME_LOCK.close)" in startup_source[lock_call:database_init]
 
 
 def test_lifespan_owns_post_startup_maintenance(monkeypatch):
