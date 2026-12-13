@@ -18,6 +18,7 @@ import requests
 
 from PIL import Image
 
+from mathbank import call_ledger
 from mathbank.ai_http import post_chat_completion
 from mathbank.ai_timeouts import AI_REQUEST_TIMEOUT_SECONDS
 from mathbank.ai_json import parse_ai_json
@@ -206,8 +207,19 @@ def request_figure_review(provider, metadata: dict, *, original_png: bytes | Non
     with semaphore if semaphore is not None else nullcontext():
         if on_post is not None:
             on_post()
-        response = (post or post_chat_completion)(provider, payload, timeout=REVIEW_TIMEOUT_SECONDS,
-            check_status=False, retry_connection=False, allow_redirects=False)
+        request_kwargs = {
+            "timeout": REVIEW_TIMEOUT_SECONDS,
+            "check_status": False,
+            "retry_connection": False,
+            "allow_redirects": False,
+        }
+        task_idempotency_key = call_ledger.task_key(
+            "ocr_figure_review",
+            _sha(repr(metadata).encode("utf-8", errors="surrogatepass")), preview,
+        )
+        if task_idempotency_key:
+            request_kwargs["idempotency_key"] = task_idempotency_key
+        response = (post or post_chat_completion)(provider, payload, **request_kwargs)
     if response.status_code != 200:
         status = response.status_code
         code = "http_5xx" if type(status) is int and 500 <= status <= 599 else f"http_{status}" if type(status) is int and 100 <= status <= 599 else "http_error"

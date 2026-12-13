@@ -631,9 +631,19 @@ def _verify_candidate_batch(questions, diagnostics, candidates, page_urls, page_
         check_cancelled()
         report["calls"] = 1
         try:
+            request_kwargs = {
+                "timeout": DOCUMENT_AI_TIMEOUT_SECONDS,
+                "check_status": False,
+                "retry_connection": False,
+            }
+            task_idempotency_key = call_ledger.task_key(
+                "pdf_source_verify", page_evidence_hash,
+                ",".join(sorted(item["id"] for item in candidates)),
+            )
+            if task_idempotency_key:
+                request_kwargs["idempotency_key"] = task_idempotency_key
             with call_ledger.stage_scope("pdf_source_verify"):
-                response = post_chat_completion(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
-                                                check_status=False, retry_connection=False)
+                response = post_chat_completion(provider, payload, **request_kwargs)
         except TaskCancelled:
             raise
         except Exception as exc:

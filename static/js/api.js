@@ -1620,6 +1620,7 @@
                     console.error('获取元数据配置失败:', err);
                 });
                 
+            refreshAiUsagePanel();
             modal.classList.remove('hidden');
             window.MathBankModal.open(modal, { onEscape: closeSettingsModal });
             setTimeout(() => {
@@ -1627,6 +1628,57 @@
                 modal.querySelector('div').classList.remove('scale-95');
                 modal.querySelector('div').classList.add('scale-100');
             }, 50);
+        }
+
+        function refreshAiUsagePanel() {
+            const icon = document.getElementById('aiUsageRefreshIcon');
+            if (icon) icon.classList.add('fa-spin');
+            const detail = document.getElementById('aiUsageDetail');
+            const stages = document.getElementById('aiUsageStages');
+            const put = (id, value) => {
+                const node = document.getElementById(id);
+                if (node) node.textContent = value;
+            };
+            const count = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString('zh-CN') : '未知';
+            fetch('/api/ai/usage')
+                .then(response => {
+                    if (!response.ok) throw new Error('usage status');
+                    return response.json();
+                })
+                .then(data => {
+                    const usage = data && typeof data.usage === 'object' ? data.usage : null;
+                    if (!usage) throw new Error('usage payload');
+                    const tokens = usage.usage && typeof usage.usage === 'object' ? usage.usage : {};
+                    put('aiUsageCalls', count(usage.calls));
+                    put('aiUsageFailed', count(usage.failed_calls));
+                    put('aiUsagePrompt', Number.isSafeInteger(tokens.prompt_tokens) && tokens.prompt_tokens >= 0 ? count(tokens.prompt_tokens) : '—');
+                    put('aiUsageCompletion', Number.isSafeInteger(tokens.completion_tokens) && tokens.completion_tokens >= 0 ? count(tokens.completion_tokens) : '—');
+                    if (detail) {
+                        detail.textContent = `覆盖 ${count(usage.tasks)} 个任务（进行中 ${count(usage.active_tasks)}，已释放 ${count(usage.archived_tasks)}）；`
+                            + `${count(usage.usage_known_calls)} 次返回 token，${count(usage.unknown_usage_calls)} 次未返回 token；`
+                            + `默认每卷上限 ${count(usage.default_budget)} 次。`;
+                    }
+                    if (stages) {
+                        const entries = usage.stages && typeof usage.stages === 'object' ? Object.entries(usage.stages) : [];
+                        const ranked = entries
+                            .filter(entry => Number.isSafeInteger(entry[1]) && entry[1] > 0)
+                            .sort((a, b) => b[1] - a[1])
+                            .slice(0, 6)
+                            .map(entry => `${entry[0]} ${entry[1]} 次`);
+                        stages.textContent = ranked.length ? `分阶段：${ranked.join(' · ')}` : '';
+                    }
+                })
+                .catch(() => {
+                    put('aiUsageCalls', '—');
+                    put('aiUsageFailed', '—');
+                    put('aiUsagePrompt', '—');
+                    put('aiUsageCompletion', '—');
+                    if (detail) detail.textContent = '累计用量暂不可用，请稍后点击刷新重试。';
+                    if (stages) stages.textContent = '';
+                })
+                .finally(() => {
+                    if (icon) icon.classList.remove('fa-spin');
+                });
         }
 
         function closeSettingsModal() {

@@ -114,10 +114,38 @@ def test_idempotency_key_does_not_double_count_or_spend_budget():
     with call_ledger.task_scope("task-idem", budget=1):
         first = call_ledger.begin_call(idempotency_key="same")
         second = call_ledger.begin_call(idempotency_key="same")
-        assert first == second
+        assert first is not None
+        assert second is None
+        call_ledger.finish_call(
+            first, status="succeeded", usage={"prompt_tokens": 1, "total_tokens": 1}
+        )
+        assert call_ledger.begin_call(idempotency_key="same") is None
+        assert call_ledger.summary()["usage"] == {"prompt_tokens": 1, "total_tokens": 1}
         with pytest.raises(call_ledger.CallBudgetExhausted):
             call_ledger.begin_call(idempotency_key="different")
         assert call_ledger.summary()["calls"] == 1
+
+
+def test_failed_idempotent_attempt_can_be_retried_and_counted():
+    with call_ledger.task_scope("task-idem-retry", budget=3):
+        first = call_ledger.begin_call(idempotency_key="same")
+        call_ledger.finish_call(first, status="failed", error_type="HTTP 503")
+        second = call_ledger.begin_call(idempotency_key="same")
+        assert second is not None and second != first
+        call_ledger.finish_call(second, status="succeeded")
+        data = call_ledger.summary()
+    assert data["calls"] == 2
+    assert data["failed_calls"] == 1
+
+
+def test_make_key_is_stable_and_content_free():
+    first = call_ledger.make_key("pdf_source_verify", "page-hash", "1,2")
+    second = call_ledger.make_key("pdf_source_verify", "page-hash", "1,2")
+    other = call_ledger.make_key("pdf_source_verify", "page-hash", "2,3")
+    assert first == second
+    assert first != other
+    assert first.startswith("pdf_source_verify:")
+    assert "page-hash" not in first
 
 
 def test_budget_exhaustion_blocks_next_dispatch():
@@ -140,6 +168,31 @@ def test_ensure_task_exposes_zero_call_budget_before_work_starts():
     data = call_ledger.summary("task-queued")
     assert data["calls"] == 0
     assert data["budget"] == {"limit": 4, "used": 0, "remaining": 4, "exhausted": False}
+
+
+def test_cumulative_summary_keeps_released_task_totals():
+    with call_ledger.task_scope("task-cumulative", budget=5):
+        entry = call_ledger.begin_call(stage="ocr", provider="p", model="m")
+        call_ledger.finish_call(entry, status="succeeded", usage={"total_tokens": 4})
+    call_ledger.release_task("task-cumulative")
+    assert not call_ledger.has_task("task-cumulative")
+
+    data = call_ledger.cumulative_summary()
+    assert data["calls"] == 1
+    assert data["usage"] == {"total_tokens": 4}
+    assert data["stages"] == {"ocr": 1}
+    assert data["tasks"] == 1
+    assert data["active_tasks"] == 0
+    assert data["archived_tasks"] == 1
+    assert data["default_budget"] == call_ledger.MAX_AI_CALLS_PER_DOCUMENT
+
+    with call_ledger.task_scope("task-active"):
+        call_ledger.begin_call()
+    data = call_ledger.cumulative_summary()
+    assert data["calls"] == 2
+    assert data["tasks"] == 2
+    assert data["active_tasks"] == 1
+    assert data["archived_tasks"] == 1
 
 
 def test_release_and_bounded_registry():
@@ -329,3 +382,56 @@ def test_task_manager_merges_call_ledger_summary():
     manager.remove("task-tm")
     assert not call_ledger.has_task("task-tm")
     manager.shutdown()
+
+def test_usage_endpoint_reports_process_totals():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from mathbank.settings_api import create_settings_router
+
+    with call_ledger.task_scope("task-endpoint", budget=5):
+        entry = call_ledger.begin_call(stage="ocr", provider="p", model="m")
+        call_ledger.finish_call(entry, status="succeeded", usage={"prompt_tokens": 2, "total_tokens": 3})
+
+    app = FastAPI()
+    app.include_router(create_settings_router())
+    response = TestClient(app).get("/api/ai/usage")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "success"
+    usage = body["usage"]
+    assert usage["calls"] == 1
+    assert usage["stages"] == {"ocr": 1}
+    assert usage["usage"] == {"prompt_tokens": 2, "total_tokens": 3}
+    assert usage["active_tasks"] == 1
+
+def test_document_status_attaches_ledger_summary_without_mutating_task():
+    import copy
+    import hashlib
+    import json
+
+    from mathbank.document_pipeline import _document_status
+
+    host = SimpleNamespace(
+        copy=copy,
+        hashlib=hashlib,
+        json=json,
+        PDF_CLOUD_ONLY=False,
+        DOCUMENT_PROJECTS=None,
+        DOCUMENT_TASK_STORE=None,
+        DOCUMENT_TASK_INPUTS={},
+        _can_resume_cloud_pdf_partial=lambda *_args: False,
+        _can_retry_pdf_split=lambda *_args: False,
+    )
+    with call_ledger.task_scope("task-status", budget=5):
+        entry = call_ledger.begin_call(stage="ocr")
+        call_ledger.finish_call(entry, status="succeeded", usage={"total_tokens": 2})
+    task = {"status": "completed", "diagnostics": {"kept": True}, "data": []}
+
+    result = _document_status(host, "task-status", task)
+
+    assert result["ledger_summary"]["calls"] == 1
+    assert result["diagnostics"]["ledger_summary"]["calls"] == 1
+    assert result["diagnostics"]["kept"] is True
+    assert task["diagnostics"] == {"kept": True}

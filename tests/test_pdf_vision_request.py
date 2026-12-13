@@ -46,8 +46,12 @@ def test_transport_failure_retries_once_with_document_timeout(failure):
         return response()
     result = recognize(post, report_attempt=events.append)
     assert len(calls) == result["visual_calls"] == 2
-    assert all(item == {"timeout": DOCUMENT_AI_TIMEOUT_SECONDS, "check_status": False, "retry_connection": False,
-                        "allow_redirects": False} for item in calls)
+    expected = {"timeout": DOCUMENT_AI_TIMEOUT_SECONDS, "check_status": False,
+                "retry_connection": False, "allow_redirects": False}
+    assert all(all(item.get(key) == value for key, value in expected.items())
+               and set(item) <= set(expected) | {"idempotency_key"} for item in calls)
+    assert all(isinstance(item["idempotency_key"], str) and item["idempotency_key"]
+               for item in calls if "idempotency_key" in item)
     assert [item["status"] for item in result["attempts"]] == ["failed", "succeeded"]
     assert all(item["timeout_seconds"] == DOCUMENT_AI_TIMEOUT_SECONDS for item in result["attempts"])
     assert result["usage"] == {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 17}
@@ -320,3 +324,29 @@ def test_requests_redirect_cannot_create_an_untracked_pdf_post(monkeypatch, redi
     calls.clear()
     post_chat_completion(provider, {}, timeout=10)
     assert calls == ["https://test.invalid/configured", "https://test.invalid/completion"]
+
+def test_task_scope_wires_idempotency_keys_and_avoids_double_accounting():
+    from mathbank import call_ledger
+
+    call_ledger.reset()
+    seen_keys = []
+
+    def post(*args, **kwargs):
+        key = kwargs.get("idempotency_key")
+        seen_keys.append(key)
+        entry = call_ledger.begin_call(provider="p", model="m", idempotency_key=key)
+        call_ledger.finish_call(entry, status="succeeded", usage={"total_tokens": 1})
+        return response()
+
+    try:
+        with call_ledger.task_scope("task-vision", budget=5):
+            recognize(post)
+            recognize(post)
+            data = call_ledger.summary()
+    finally:
+        call_ledger.reset()
+
+    assert len(seen_keys) == 2
+    assert all(isinstance(key, str) and key for key in seen_keys)
+    assert seen_keys[0] == seen_keys[1]
+    assert data["calls"] == 1

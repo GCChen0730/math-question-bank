@@ -16,6 +16,7 @@ from collections.abc import Mapping
 import contextlib
 import contextvars
 import datetime as dt
+import hashlib
 import os
 import threading
 import warnings
@@ -87,6 +88,30 @@ def normalize_usage(usage) -> dict[str, int]:
         if type(value) is int and value >= 0:
             result[key] = value
     return result
+
+
+def make_key(stage: str, *parts) -> str:
+    """Build a stable, content-free idempotency key for one logical request.
+
+    Keys live inside a task ledger, so they only need to be unique per task.
+    Hash the material instead of embedding prompts, filenames or provider text.
+    """
+
+    label = stage or "chat"
+    digest = hashlib.sha256(label.encode("utf-8", errors="surrogatepass"))
+    for part in parts:
+        digest.update(b"\x00")
+        if isinstance(part, bytes):
+            digest.update(part)
+        else:
+            digest.update(str(part).encode("utf-8", errors="surrogatepass"))
+    return f"{label}:{digest.hexdigest()}"
+
+
+def task_key(stage: str, *parts) -> str | None:
+    """Return a key only inside a task scope, so interactive calls stay unchanged."""
+
+    return make_key(stage, *parts) if _CURRENT_TASK.get() else None
 
 
 def _merge_usage(target: dict[str, int], usage: Mapping) -> bool:
@@ -185,9 +210,14 @@ class _TaskLedger:
     ) -> tuple[_Entry, bool]:
         with self.lock:
             if idempotency_key:
-                existing = self.idempotency.get(idempotency_key)
-                if existing is not None and existing in self.entries:
-                    return self.entries[existing], True
+                existing_id = self.idempotency.get(idempotency_key)
+                existing = self.entries.get(existing_id) if existing_id else None
+                if existing is not None and existing.status in {"started", "succeeded"}:
+                    return existing, True
+                # A failed/unknown attempt contains no reusable result.  A new
+                # dispatch with the same logical key is billable and replaces
+                # the stale mapping instead of being silently ignored.
+                self.idempotency.pop(idempotency_key, None)
             if self.calls >= self.budget:
                 raise CallBudgetExhausted("本次文档任务的模型调用预算已用尽。")
             entry = _Entry(
@@ -208,7 +238,10 @@ class _TaskLedger:
             self.updated_at = entry.created_at
             if len(self.order) > MAX_ENTRIES_PER_TASK:
                 dropped = self.order.popleft()
-                self.entries.pop(dropped, None)
+                dropped_entry = self.entries.pop(dropped, None)
+                dropped_key = getattr(dropped_entry, "idempotency_key", None)
+                if dropped_key and self.idempotency.get(dropped_key) == dropped:
+                    self.idempotency.pop(dropped_key, None)
             return entry, False
 
     def finish(
@@ -275,6 +308,47 @@ class _TaskLedger:
                 "entries": entries,
             }
 
+    def totals(self) -> dict:
+        with self.lock:
+            return {
+                "calls": self.calls,
+                "stages": dict(self.by_stage),
+                "providers": dict(self.by_provider),
+                "usage": dict(self.usage),
+                "usage_known_calls": self.usage_known_calls,
+                "unknown_usage_calls": self.unknown_usage_calls,
+                "failed_calls": self.failed_calls,
+            }
+
+
+def _zero_totals() -> dict:
+    return {
+        "calls": 0,
+        "stages": {},
+        "providers": {},
+        "usage": {},
+        "usage_known_calls": 0,
+        "unknown_usage_calls": 0,
+        "failed_calls": 0,
+        "tasks": 0,
+    }
+
+
+def _merge_totals(target: dict, source: Mapping) -> None:
+    for key in ("calls", "usage_known_calls", "unknown_usage_calls", "failed_calls"):
+        value = source.get(key)
+        if type(value) is int and value >= 0:
+            target[key] += value
+    for key in ("stages", "providers", "usage"):
+        source_values = source.get(key)
+        if isinstance(source_values, Mapping):
+            bucket = target[key]
+            for name, value in source_values.items():
+                if type(value) is int and value >= 0:
+                    bucket[name] = bucket.get(name, 0) + value
+    tasks = source.get("tasks")
+    target["tasks"] += tasks if type(tasks) is int and tasks > 0 else 1
+
 
 class CallLedger:
     """Process-wide registry of per-task ledgers; all state stays in memory."""
@@ -283,6 +357,13 @@ class CallLedger:
         self._lock = threading.Lock()
         self._tasks: dict[str, _TaskLedger] = {}
         self._order: deque[str] = deque()
+        self._archived = _zero_totals()
+        self._started_at = _now()
+
+    def _archive_locked(self, task_id: str) -> None:
+        ledger = self._tasks.pop(task_id, None)
+        if ledger is not None:
+            _merge_totals(self._archived, ledger.totals())
 
     def task(self, task_id: str) -> _TaskLedger:
         with self._lock:
@@ -294,7 +375,7 @@ class CallLedger:
             self._order.append(task_id)
             while len(self._order) > MAX_TASKS:
                 dropped = self._order.popleft()
-                self._tasks.pop(dropped, None)
+                self._archive_locked(dropped)
             return ledger
 
     def has_task(self, task_id: str) -> bool:
@@ -303,7 +384,7 @@ class CallLedger:
 
     def release_task(self, task_id: str) -> None:
         with self._lock:
-            self._tasks.pop(task_id, None)
+            self._archive_locked(task_id)
             try:
                 self._order.remove(task_id)
             except ValueError:
@@ -313,6 +394,44 @@ class CallLedger:
         with self._lock:
             self._tasks.clear()
             self._order.clear()
+            self._archived = _zero_totals()
+            self._started_at = _now()
+
+    def cumulative_summary(self) -> dict:
+        """Return process-lifetime totals, including released task ledgers."""
+
+        with self._lock:
+            active = list(self._tasks.values())
+            archived = {
+                **self._archived,
+                "stages": dict(self._archived["stages"]),
+                "providers": dict(self._archived["providers"]),
+                "usage": dict(self._archived["usage"]),
+            }
+            started_at = self._started_at
+        totals = {
+            **archived,
+            "stages": dict(archived["stages"]),
+            "providers": dict(archived["providers"]),
+            "usage": dict(archived["usage"]),
+        }
+        for ledger in active:
+            _merge_totals(totals, ledger.totals())
+        return {
+            "started_at": _iso(started_at),
+            "generated_at": _iso(_now()),
+            "tasks": totals["tasks"],
+            "active_tasks": len(active),
+            "archived_tasks": archived["tasks"],
+            "calls": totals["calls"],
+            "stages": dict(totals["stages"]),
+            "providers": dict(totals["providers"]),
+            "usage": dict(totals["usage"]),
+            "usage_known_calls": totals["usage_known_calls"],
+            "unknown_usage_calls": totals["unknown_usage_calls"],
+            "failed_calls": totals["failed_calls"],
+            "default_budget": MAX_AI_CALLS_PER_DOCUMENT,
+        }
 
     def summary(self, task_id: str | None = None, *, recent: int = 20) -> dict:
         target = _CURRENT_TASK.get() if task_id is None else task_id
@@ -399,22 +518,24 @@ def begin_call(
 ) -> str | None:
     """Record one dispatched attempt and return its entry id.
 
-    Returns ``None`` outside a task scope.  Raises ``CallBudgetExhausted``
-    before dispatch when the current task budget is spent.  A repeated
-    ``idempotency_key`` returns the original entry without counting again.
+    Returns ``None`` outside a task scope or when ``idempotency_key`` repeats a
+    started/succeeded logical request (it is not counted again).  Raises
+    ``CallBudgetExhausted`` before dispatch when the budget is spent.
     """
 
     task_id = _CURRENT_TASK.get()
     if not task_id:
         return None
-    entry, _duplicate = _LEDGER.task(task_id).begin(
+    entry, duplicate = _LEDGER.task(task_id).begin(
         stage=stage or _CURRENT_STAGE.get(),
         provider=provider,
         model=model,
         stream=stream,
         idempotency_key=idempotency_key,
     )
-    return entry.entry_id
+    # A duplicate logical request must not re-count calls or merge its usage
+    # again; return no entry id so the caller's late-usage path stays a no-op.
+    return None if duplicate else entry.entry_id
 
 
 def finish_call(
@@ -475,6 +596,10 @@ def budget_exhausted(task_id: str | None = None) -> bool:
 
 def summary(task_id: str | None = None, *, recent: int = 20) -> dict:
     return _LEDGER.summary(task_id, recent=recent)
+
+
+def cumulative_summary() -> dict:
+    return _LEDGER.cumulative_summary()
 
 
 def has_task(task_id: str) -> bool:

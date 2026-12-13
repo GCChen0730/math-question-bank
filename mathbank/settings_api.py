@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Form
 from fastapi.responses import JSONResponse
 
+from mathbank import call_ledger
 from mathbank.ai_providers import RELAY_API_PROTOCOLS
 from mathbank.ai_timeouts import AI_REQUEST_TIMEOUT_SECONDS, DOCUMENT_AI_TIMEOUT_SECONDS
 from mathbank.asset_security import write_private_text_atomic
@@ -98,9 +99,14 @@ def get_settings():
     }
 
 
+def get_ai_usage():
+    return {"status": "success", "usage": call_ledger.cumulative_summary()}
+
+
 def create_settings_router(*, get_env_file=lambda: ENV_FILE):
     router = APIRouter()
     router.get("/api/settings")(get_settings)
+    router.get("/api/ai/usage")(get_ai_usage)
 
     @router.post("/api/settings/save")
     def save_settings(

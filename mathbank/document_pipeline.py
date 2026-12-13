@@ -839,7 +839,17 @@ def ai_parse_paper(host, latex_content, paper_title, image_mapping_json, generat
         max_output_tokens = 65536
         data = {'model': model_name, 'messages': [{'role': 'system', 'content': system_instructions}, {'role': 'user', 'content': model_source}], 'response_format': {'type': 'json_object'}, 'temperature': 0.2, 'max_tokens': max_output_tokens}
         data = host.apply_model_thinking_policy(data, provider=provider, task='parse')
-        response = host.post_chat_completion(provider, data, timeout=host.PAPER_SPLIT_TIMEOUT_SECONDS, provider_name=provider_name)
+        from mathbank import call_ledger
+        request_kwargs = {
+            "timeout": host.PAPER_SPLIT_TIMEOUT_SECONDS,
+            "provider_name": provider_name,
+        }
+        task_idempotency_key = call_ledger.task_key(
+            "source_import_parse", source_format, model_source
+        )
+        if task_idempotency_key:
+            request_kwargs["idempotency_key"] = task_idempotency_key
+        response = host.post_chat_completion(provider, data, **request_kwargs)
         parsed_questions = host.parse_paper_completion(response.json(), diagnostics=tex_diagnostics)
         host.validate_import_knowledge(parsed_questions, curriculum, diagnostics=tex_diagnostics)
         lock_report = host.reconcile_visible_math(parsed_questions, math_locks, tex_result['model_source'], tex_comments=source_format != 'markdown')
@@ -1401,6 +1411,15 @@ def _document_status(host, task_id, task):
         result['resume_action'] = 'retry_split'
     if result['can_resume']:
         result['recovery_message'] = '已保留文档及成功阶段，可继续处理；不会重新识别已完成页面。'
+    from mathbank import call_ledger
+    if call_ledger.has_task(task_id):
+        ledger_summary = call_ledger.summary(task_id, recent=0)
+        result['ledger_summary'] = ledger_summary
+        diagnostics = result.get('diagnostics')
+        if isinstance(diagnostics, dict):
+            diagnostics = host.copy.deepcopy(diagnostics)
+            diagnostics['ledger_summary'] = ledger_summary
+            result['diagnostics'] = diagnostics
     return result
 
 

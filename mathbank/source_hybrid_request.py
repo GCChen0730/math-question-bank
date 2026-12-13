@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 
+from mathbank import call_ledger
 from mathbank.ai_providers import apply_model_thinking_policy
 from mathbank.ai_knowledge_points import (
     annotate_ai_knowledge_points, build_ai_knowledge_prompt, load_ai_knowledge_catalog,
@@ -239,8 +240,19 @@ def request_source_hybrid(plan: dict, curriculum: dict, *, provider, post,
             report["calls"] += 1
             attempt = {"number":report["calls"], "group_ids":[g["id"] for g in groups], "usage":None}
             report["attempts"].append(attempt)
-            response = post(provider, payload, timeout=PAPER_SPLIT_TIMEOUT_SECONDS,
-                            check_status=False, retry_connection=False, allow_redirects=False)
+            request_kwargs = {
+                "timeout": PAPER_SPLIT_TIMEOUT_SECONDS,
+                "check_status": False,
+                "retry_connection": False,
+                "allow_redirects": False,
+            }
+            task_idempotency_key = call_ledger.task_key(
+                "source_hybrid", task_id, generation, report["calls"],
+                ",".join(group["id"] for group in groups),
+            )
+            if task_idempotency_key:
+                request_kwargs["idempotency_key"] = task_idempotency_key
+            response = post(provider, payload, **request_kwargs)
             check_cancelled()
             plan_validator(plan, task_id=task_id, generation=generation)
             attempt["http_status"] = response.status_code

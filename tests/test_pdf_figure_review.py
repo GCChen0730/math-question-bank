@@ -71,7 +71,11 @@ def located(record,box=(600,450,900,800)):
 def post_for(callback=None):
     calls=[]
     def post(_provider,payload,**kwargs):
-        assert kwargs=={"timeout":DOCUMENT_AI_TIMEOUT_SECONDS,"check_status":False,"retry_connection":False,"allow_redirects":False}
+        expected={"timeout":DOCUMENT_AI_TIMEOUT_SECONDS,"check_status":False,"retry_connection":False,"allow_redirects":False}
+        assert all(kwargs.get(key)==value for key,value in expected.items())
+        assert set(kwargs) <= set(expected)|{"idempotency_key"}
+        if "idempotency_key" in kwargs:
+            assert isinstance(kwargs["idempotency_key"],str) and kwargs["idempotency_key"]
         data=metadata(payload)
         calls.append((data,deepcopy(payload),threading.get_ident()))
         entries=callback(data) if callback else [accepted(record) for record in data["figures"]]

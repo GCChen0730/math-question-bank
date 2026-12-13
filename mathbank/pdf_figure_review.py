@@ -415,9 +415,19 @@ def review_pdf_figures(pages, *, provider, recrop, post=post_chat_completion, ca
                     summary["attempts"].append(attempt_record)
             response = None
             try:
+                request_kwargs = {
+                    "timeout": DOCUMENT_AI_TIMEOUT_SECONDS,
+                    "check_status": False,
+                    "retry_connection": False,
+                    "allow_redirects": False,
+                }
+                task_idempotency_key = call_ledger.task_key(
+                    "pdf_figure_review_" + stage, key, attempt
+                )
+                if task_idempotency_key:
+                    request_kwargs["idempotency_key"] = task_idempotency_key
                 with call_ledger.stage_scope("pdf_figure_review_" + stage):
-                    response = post(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
-                        check_status=False, retry_connection=False, allow_redirects=False)
+                    response = post(provider, payload, **request_kwargs)
                 packet = {**marker, "status": "failed", "http_status": response.status_code,
                           **_raw_response(response)}
                 try: body = response.json()

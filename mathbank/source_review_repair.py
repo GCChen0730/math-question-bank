@@ -130,7 +130,7 @@ def repair_verified_differences(items, decisions, *, provider, request, attachme
             latest[identifier] = deepcopy(decision)
             seen[identifier] = {output_hash(item["output"])}
 
-    def ask(content, phase):
+    def ask(content, phase, *, key_material=None):
         check_cancelled()
         check_evidence()
         if sum(len(part.get("text", "")) for part in content) > max_chars:
@@ -147,9 +147,20 @@ def repair_verified_differences(items, decisions, *, provider, request, attachme
         result["calls"] += 1
         result[phase + "_calls"] += 1
         try:
+            key_material = content if key_material is None else key_material
+            task_idempotency_key = call_ledger.task_key(
+                "source_review_" + phase,
+                json.dumps(key_material, sort_keys=True, ensure_ascii=False, default=str),
+            )
+            request_kwargs = {
+                "timeout": timeout_seconds,
+                "check_status": False,
+                "retry_connection": False,
+            }
+            if task_idempotency_key:
+                request_kwargs["idempotency_key"] = task_idempotency_key
             with call_ledger.stage_scope("source_review_" + phase):
-                response = request(provider, payload, timeout=timeout_seconds,
-                                   check_status=False, retry_connection=False)
+                response = request(provider, payload, **request_kwargs)
         except TaskCancelled:
             raise
         except call_ledger.CallBudgetExhausted as exc:
@@ -191,7 +202,11 @@ def repair_verified_differences(items, decisions, *, provider, request, attachme
             progress(f"正在依据原页修正 {len(active)} 题，第 {round_number}/{MAX_ROUNDS} 轮...")
             for item in active:
                 result["repairs"][item["id"]]["attempts"] += 1
-            raw = ask([{"type": "text", "text": prompts.build_source_repair_prompt(active, latest)}, *attachments(active)], "repair")
+            raw = ask(
+                [{"type": "text", "text": prompts.build_source_repair_prompt(active, latest)}, *attachments(active)],
+                "repair",
+                key_material={"round": round_number, "ids": sorted(current), "latest": latest},
+            )
             parsed = parse_review_response(raw)
             if (not isinstance(parsed, dict) or set(parsed) != {"items"} or not isinstance(parsed["items"], list)
                     or any(not isinstance(entry, dict) or not isinstance(entry.get("id"), str)
@@ -220,7 +235,15 @@ def repair_verified_differences(items, decisions, *, provider, request, attachme
             if not proposed:
                 continue
             progress(f"正在独立复核第 {round_number} 轮修正后的 {len(proposed)} 题...")
-            raw = ask(verification_content(proposed), "recheck")
+            raw = ask(
+                verification_content(proposed),
+                "recheck",
+                key_material={
+                    "round": round_number,
+                    "ids": sorted(item["id"] for item in proposed),
+                    "outputs": sorted(output_hash(item["output"]) for item in proposed),
+                },
+            )
             verdicts = parse_verdicts(raw, proposed)
             for item in proposed:
                 identifier = item["id"]

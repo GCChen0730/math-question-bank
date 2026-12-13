@@ -245,10 +245,22 @@ PDF_AUXILIARY_TOLERANCE_SHA256 = {
 # figure crops from physical source evidence. Preserve older provenance above.
 PDF_FIDELITY_MODULE_SHA256 = {'pdf_figures.py': '0040446c7e9e3f0d3c2a52090041e7bbc038635c480e13f7def10fa933fc1c5a', 'pdf_inspector_helper.py': '73f30b1dc0f51f6cdc8767f0cf5cebb764b3822f449327c1fa46fa404987da94'}
 
+# Reviewed 2026-12-13: per-document call ledger budget/stage labels and
+# task-scoped idempotency keys. Original upstream and fidelity hashes above
+# remain as provenance for the frozen behavior they pinned.
+PDF_LEDGER_MODULE_SHA256 = {
+    "pdf_figures.py": "017a3f279f64a6b2cac07ef5d0061d29ac37372a6141ae43724ab9e233a057c4",
+    "pdf_source_verify.py": "6f75715f3dffce834f335bab0c5bc3c9db6e5da9db34af41b44a7b2f8adbae30",
+    "pdf_vision_request.py": "49c34be8ba40cc8e83f0389b09d0a9290fee79d1624032e6df6fd71f18675cf9",
+}
+
 
 @pytest.mark.parametrize("filename", MODULE_HASHES)
 def test_cloud_pdf_modules_match_original_bytes(filename):
     content = (ROOT / "mathbank" / filename).read_bytes()
+    if filename in PDF_LEDGER_MODULE_SHA256:
+        assert hashlib.sha256(content).hexdigest() == PDF_LEDGER_MODULE_SHA256[filename]
+        return
     if filename in PDF_FIDELITY_MODULE_SHA256:
         assert hashlib.sha256(content).hexdigest() == PDF_FIDELITY_MODULE_SHA256[filename]
         return

@@ -12,6 +12,7 @@ from typing import Callable
 
 import requests
 
+from mathbank import call_ledger
 from mathbank.task_manager import TaskCancelled
 from mathbank.document_requests import DOCUMENT_AI_TIMEOUT_SECONDS
 
@@ -143,15 +144,25 @@ def request_pdf_vision(
     max_attempts: int = PDF_VISION_MAX_ATTEMPTS,
     check_cancelled: Callable[[], None] = lambda: None,
     report_attempt: Callable[[dict], None] = lambda _event: None,
+    idempotency_key: str | None = None,
 ) -> dict:
     """At most two physical POSTs, using the same configured provider.
 
     Callers validate inputs before entering this helper. A usable transcript
     with uncertain figure geometry is a successful response needing review;
     its validator must return that transcript instead of raising for a retry.
+
+    Each attempt gets a distinct ``idempotency_key`` suffix so a genuine paid
+    retry is still counted, while an accidental replay of the same attempt is
+    not counted twice by the task ledger.
     """
     if type(max_attempts) is not int or not 1 <= max_attempts <= PDF_VISION_MAX_ATTEMPTS:
         raise ValueError("PDF 请求最多允许1或2次尝试。")
+    if idempotency_key is None and call_ledger.current_task_id():
+        idempotency_key = call_ledger.make_key(
+            "pdf_vision:" + stage,
+            json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str),
+        )
     attempts: list[dict] = []
     for number in range(1, max_attempts + 1):
         check_cancelled()
@@ -165,8 +176,18 @@ def request_pdf_vision(
         retry_delay = PDF_VISION_RETRY_DELAY_SECONDS
         try:
             try:
-                response = post(provider, payload, timeout=timeout_seconds,
-                                check_status=False, retry_connection=False, allow_redirects=False)
+                request_kwargs = {
+                    "timeout": timeout_seconds,
+                    "check_status": False,
+                    "retry_connection": False,
+                    "allow_redirects": False,
+                }
+                # Interactive calls without a task ledger keep their exact
+                # historical transport kwargs; only task-scoped document work
+                # needs the replay guard.
+                if call_ledger.current_task_id():
+                    request_kwargs["idempotency_key"] = f"{idempotency_key}:attempt:{number}"
+                response = post(provider, payload, **request_kwargs)
             except TaskCancelled:
                 raise
             except requests.exceptions.RequestException as exc:

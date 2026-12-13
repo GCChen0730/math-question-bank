@@ -2837,7 +2837,10 @@
         }
 
         function callLedgerSummary(ledgerSource) {
-            const ledger = ledgerSource && typeof ledgerSource === 'object' ? ledgerSource.call_ledger : null;
+            const source = ledgerSource && typeof ledgerSource === 'object' ? ledgerSource : null;
+            const ledger = source
+                ? (source.ledger_summary || source.call_ledger || (source.diagnostics && typeof source.diagnostics === 'object' ? source.diagnostics.ledger_summary : null))
+                : null;
             if (!ledger || typeof ledger !== 'object') return '';
             const calls = Number(ledger.calls);
             if (!Number.isSafeInteger(calls) || calls < 0) return '';

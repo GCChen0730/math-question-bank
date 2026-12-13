@@ -603,9 +603,20 @@ def verify_docx_source_suspicions(questions, diagnostics, source, evidence, *, c
             payload.pop('max_tokens' if cap_key == 'max_completion_tokens' else 'max_completion_tokens', None)
             check_cancelled()
             report['calls'] += 1
+            request_kwargs = {
+                'timeout': DOCUMENT_AI_TIMEOUT_SECONDS,
+                'check_status': False,
+                'retry_connection': False,
+            }
+            task_idempotency_key = call_ledger.task_key(
+                'docx_source_verify',
+                json.dumps(snapshot, sort_keys=True, ensure_ascii=False, default=str),
+                ','.join(sorted(item['id'] for item in batch)),
+            )
+            if task_idempotency_key:
+                request_kwargs['idempotency_key'] = task_idempotency_key
             with call_ledger.stage_scope('docx_source_verify'):
-                response = post_chat_completion(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
-                                                check_status=False, retry_connection=False)
+                response = post_chat_completion(provider, payload, **request_kwargs)
             check_cancelled()
             check_render_evidence()
             if response.status_code != 200:

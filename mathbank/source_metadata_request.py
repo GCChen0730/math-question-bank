@@ -5,6 +5,7 @@ import hashlib
 from copy import deepcopy
 from typing import Callable
 
+from mathbank import call_ledger
 from mathbank.source_review_results import parse_review_response as strict_json_loads
 from mathbank.ai_providers import apply_model_thinking_policy
 from mathbank.ai_knowledge_points import load_ai_knowledge_catalog
@@ -51,8 +52,18 @@ def request_word_source_metadata(
     }, provider=provider, task="parse")
     report.update(status="requesting", calls=1, model=provider.model_name)
     try:
-        response = post(provider, payload, timeout=PAPER_SPLIT_TIMEOUT_SECONDS,
-                        check_status=False, retry_connection=False, allow_redirects=False)
+        request_kwargs = {
+            "timeout": PAPER_SPLIT_TIMEOUT_SECONDS,
+            "check_status": False,
+            "retry_connection": False,
+            "allow_redirects": False,
+        }
+        task_idempotency_key = call_ledger.task_key(
+            "word_source_metadata", report["calls"]
+        )
+        if task_idempotency_key:
+            request_kwargs["idempotency_key"] = task_idempotency_key
+        response = post(provider, payload, **request_kwargs)
         check_cancelled()
         report["http_status"] = response.status_code
         if response.status_code != 200:
