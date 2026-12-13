@@ -277,7 +277,6 @@ from mathbank.document_projects import DocumentProjectStore, DocumentProjectErro
 from mathbank.document_project_service import (
     DocumentProjectService, project_question_ids, project_task_guard, project_dispatch_guard,
 )
-from mathbank.document_project_pipeline import parse_project_pdf
 from mathbank.document_project_import import (
     project_import_guard, prepare_project_import, record_project_import,
 )

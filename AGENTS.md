@@ -52,7 +52,7 @@
 ### 1.2 模块边界
 - 根目录 `main.py` 是 `uvicorn main:app` 兼容入口；**领域能力统一在 `mathbank/`**，运维、迁移、检索与 Release 工具统一在 `scripts/`（从项目根目录用 `python3 -m scripts.<模块>` 运行）。
 - 禁止在根目录新增业务模块，禁止复制供应商判断规则。
-- 已知结构债：`main.py` 约 8.4k 行、含 70+ 路由与多个超长任务编排函数。新增领域逻辑应放进 `mathbank/`，路由层只做参数校验与转发，逐步把编排函数迁出。
+- `main.py` 已完成组件化（约 1.2k 行：装配 + 兼容层）；路由在 `mathbank/*_api.py`，编排与领域实现在 `mathbank/`。新增领域逻辑一律进 `mathbank/`，兼容层约定见 `rules/ARCHITECTURE.md` §5。
 - 前端新增能力挂到既有脚本，不要新建平行入口（脚本职责见 `rules/ARCHITECTURE.md`）。
 
 ### 1.3 跨平台与编码

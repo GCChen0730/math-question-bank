@@ -29,6 +29,8 @@
 | 组卷与导出 | `paper_api.py`、`paper_helper.py`、`paper_layout.py`、`paper_parse.py`、`paper_selection*.py`、`paper_standards.py`、`word_export_helper.py`、`word_math.py`、`word_lists.py`、`export_preflight.py`、`latex_diagnostics.py`、`runtime_components.py` |
 | 分享与同步 | `library_transfer*.py`、`sync_helper.py`、`background_export.py`、`content_sources.py` |
 | 只读检索 | `agent_reads.py`、`agent_api.py` |
+| 域路由（FastAPI） | `questions_api.py`、`knowledge_api.py`、`upload_api.py`、`ai_tools_api.py`、`tasks_api.py`、`library_transfer_api.py`、`paper_export_api.py`、`system_api.py`、`static_pages_api.py`、`settings_api.py`、`paper_api.py`、`question_delete_api.py`、`agent_api.py`、`document_project_api.py`、`mineru_api.py` |
+| 领域实现（由 main.py 迁入） | `document_pipeline.py`（文档编排与后处理）、`question_write.py`、`question_duplicate_service.py`、`metadata_config.py`、`system_service.py`、`tikz_compile.py`、`ocr_service.py`、`latex_diagnostics.py`、`startup.py`（生命周期/中间件/启动序列）、`call_ledger.py`（付费调用台账）、`fillin.py` |
 
 ## 4. 前端脚本职责
 
@@ -48,7 +50,13 @@
 
 新增能力挂到既有脚本，不要新建平行入口。状态单一来源约定见 AGENTS.md §1.4。
 
-## 5. 运行环境补充
+## 5. 组件化与兼容层
+
+- `main.py` 现约 1.2k 行，只剩**装配 + 兼容层**：FastAPI 实例与中间件挂载、`app.include_router`、启动序列调用，以及 80+ 个签名不变的转发包装/别名。新增路由写进对应域 `*_api.py`。
+- **兼容层约定**（保护 `monkeypatch main.X` 的测试语义）：域模块对 main 命名空间的引用必须**晚绑定**——路由体用模块级 `_host.X`（`bind_host(main)` 注入），迁移实现用 `host` 首参或由 main 包装器同步补丁面；`main.<名>` 保留原签名的包装/别名。
+- 迁移既有函数时的三件套：域模块实现（`host`/`_host` 晚绑定）→ main 包装器或别名 → 更新源码抽取类测试的读取路径与 `_host` 视图。
+
+## 6. 运行环境补充
 
 - `pdf-inspector` 固定 `1.26.1`，只调用原生提取 API，不启用上游 OCR 或下载其模型。
 - Windows 上传静态路由拿到的是 Starlette 原生路径，匹配 URL 前缀前只转换分隔符，**不得**放宽路径穿越与私有恢复区访问校验。
