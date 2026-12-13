@@ -1,4 +1,6 @@
-"""Bounded transport for local PDF source references, without body generation."""
+"""Bounded transport for local PDF source references, without body generation.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
+"""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -140,6 +142,7 @@ def request_pdf_local_structure(
     complete response with local group errors gets only the remaining budget.
     Neither failure starts an automatic whole-document transcription request.
     """
+    raise RuntimeError("protocol retired: pdf_local_request.request_pdf_local_structure")
     check_cancelled()
     diagnostics = diagnostics if diagnostics is not None else {}
     current = prepare_pdf_local_structure(source, source_pages, source_document_sha256=source_document_sha256)

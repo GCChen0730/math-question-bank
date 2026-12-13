@@ -25,6 +25,7 @@ SEALED = [
     ("document_project_parse", "parse_project_legacy_pdf", "run_project_legacy_parse"),
     ("document_project_draft", "execute_pdf_local_draft", "execute_pdf_local_draft"),
     ("document_project_pipeline", "parse_project_pdf", "parse_project_pdf"),
+    ("pdf_local_request", "request_pdf_local_structure", "request_pdf_local_structure"),
 ]
 
 SEALED_MODULES = sorted({module for module, _, _ in SEALED})
@@ -40,6 +41,7 @@ READ_ENTRIES = [
     ("pdf_local_structure", "prepare_pdf_local_structure"),
     ("pdf_local_structure", "build_pdf_local_structure_messages"),
     ("pdf_local_structure", "adopt_pdf_local_structure_response"),
+    ("pdf_local_request", "validate_cached_pdf_local_result"),
     ("pdf_full_context_split", "full_context_pdf_split_eligibility"),
     ("pdf_split_parallel", "pdf_split_request_slot"),
     ("pdf_ocr_protocol_recovery", "restore_pdf_protocol_pages"),
