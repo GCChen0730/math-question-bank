@@ -8,6 +8,7 @@ import pytest
 
 from test_pdf_layout_frontend import pdf_script  # noqa: F401
 from test_import_source_review import review_script  # noqa: F401
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,7 +115,7 @@ resilience[SCENARIO]().catch(error=>{console.error(error);process.exitCode=1});
 
 
 def test_crop_close_and_open_other_question_rejects_late_result(pdf_script):
-    source = (ROOT / 'static/js/import.js').read_text()
+    source = read_import_source()
     start = source.index('function openPdfCropModalForQuestion(')
     modal_functions = source[start:source.index('function renderPdfPagesThumbnails()', start)]
     script = base_script(pdf_script) + modal_functions + r"""

@@ -10,6 +10,7 @@ import pytest
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
 from test_preview_browser import browser
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="module")
 def markdown_import_script():
-    source = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+    source = read_import_source()
 
     def section(start, end):
         begin = source.index(start)

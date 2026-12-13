@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
+from frontend_sources import import_files, read_import_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -12,9 +13,13 @@ STATIC_DIR = PROJECT_ROOT / "static"
 STATIC_JS_DIR = STATIC_DIR / "js"
 INDEX_PATH = STATIC_DIR / "index.html"
 CSS_PATH = STATIC_DIR / "css" / "app.css"
-JS_FILES = tuple(
-    STATIC_JS_DIR / name
-    for name in ("api.js", "editor.js", "editor-sidebar-autocomplete.js", "ocr.js", "import.js", "paper.js")
+JS_FILES = (
+    STATIC_JS_DIR / "api.js",
+    STATIC_JS_DIR / "editor.js",
+    STATIC_JS_DIR / "editor-sidebar-autocomplete.js",
+    STATIC_JS_DIR / "ocr.js",
+    STATIC_JS_DIR / "paper.js",
+    *import_files(),
 )
 
 
@@ -741,7 +746,7 @@ if (embedded.figAlign !== 'bottom_left' || !embedded.imgHtml.includes('justify-s
 def test_paper_and_editor_figure_layout_controls_keep_their_write_boundaries():
     paper_source = _read(STATIC_JS_DIR / "paper.js")
     ocr_source = _read(STATIC_JS_DIR / "ocr.js")
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     paper_handler_start = paper_source.index("window.setFigureLayout = function")
     paper_handler_end = paper_source.index(
@@ -1256,7 +1261,7 @@ def test_duplicate_review_has_accessible_decision_controls_and_live_summary():
     ):
         assert button_id in elements
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     assert "window.MathBankModal.open(modal" in import_source
     assert "onEscape: () => closeParsedDuplicateReviewModal('review')" in import_source
     assert "badge.focus({ preventScroll: true })" in import_source
@@ -1264,7 +1269,7 @@ def test_duplicate_review_has_accessible_decision_controls_and_live_summary():
 
 def test_ai_classification_requires_manual_single_or_multi_choice_confirmation():
     index_source = _read(INDEX_PATH)
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     css_source = _read(CSS_PATH)
 
     assert "temporaryClassifyData.question_type" not in import_source
@@ -1291,7 +1296,7 @@ def test_ai_classification_requires_manual_single_or_multi_choice_confirmation()
 def test_modal_manager_traps_focus_handles_escape_and_restores_focus():
     api_source = _read(STATIC_JS_DIR / "api.js")
     editor_source = _read_editor()
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     ocr_source = _read(STATIC_JS_DIR / "ocr.js")
     paper_source = _read(STATIC_JS_DIR / "paper.js")
 
@@ -1378,7 +1383,7 @@ def test_application_shell_navigation_reuses_peer_workspaces():
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
     api_source = _read(STATIC_JS_DIR / "api.js")
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     paper_source = _read(STATIC_JS_DIR / "paper.js")
     workspace_source = _read(STATIC_JS_DIR / "workspace.js")
 
@@ -1568,7 +1573,7 @@ def test_import_center_reuses_existing_pipeline_in_a_dedicated_workspace():
     elements = _index_elements()
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     for element_id in (
         "importWorkspaceSection",
@@ -1687,7 +1692,7 @@ def test_bank_browser_uses_detail_first_layout_and_card_based_editor_dialog():
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
     editor_source = _read_editor()
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     for element_id in (
         "bankWorkspaceSection",
@@ -1772,7 +1777,7 @@ def test_bank_browser_uses_detail_first_layout_and_card_based_editor_dialog():
 
 def test_shared_tikz_workbench_is_multimodal_contextual_and_persistent():
     index_source = _read(INDEX_PATH)
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     api_source = _read(STATIC_JS_DIR / "api.js")
 
     for marker in (
@@ -1830,7 +1835,7 @@ def test_shared_tikz_workbench_is_multimodal_contextual_and_persistent():
 
 def test_ocr_auto_tikz_keeps_each_figure_reference_and_legacy_original():
     ocr_source = _read(STATIC_JS_DIR / "ocr.js")
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     for marker in (
         "form.append('skip_tikz'",
@@ -1850,7 +1855,7 @@ def test_ocr_auto_tikz_keeps_each_figure_reference_and_legacy_original():
 
 def test_add_drawing_and_edit_drawing_are_separate_actions():
     index_source = _read(INDEX_PATH)
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     assert index_source.count("<span>新增绘图</span>") == 2
     assert "<span>插入绘图</span>" not in index_source
@@ -1953,7 +1958,7 @@ def test_reduced_motion_dark_contrast_and_busy_feedback_are_explicit():
 
 def test_sidebar_uses_server_pagination_and_latest_request_wins():
     editor_source = _read_editor()
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     load_start = editor_source.index("function loadQuestions(retryCount = 0)")
     load_end = editor_source.index("//       SIDEBAR PAGINATION SYSTEM HELPERS", load_start)
     load_source = editor_source[load_start:load_end]

@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import shutil
 import subprocess
+from frontend_sources import read_import_source
 
 ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
@@ -248,7 +249,7 @@ def test_untrusted_names_are_written_as_dom_text():
 
 
 def test_save_and_draft_integration_keep_the_old_curriculum_and_tags_separate():
-    importer = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+    importer = read_import_source()
     paper = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
     assert "formData.append('knowledge_points', JSON.stringify(knowledgePoints))" in importer
     assert "KnowledgePointState.acknowledge(knowledgePointCapture, savedKnowledgePoints)" in importer

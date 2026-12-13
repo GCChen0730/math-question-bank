@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
+from frontend_sources import read_import_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -150,7 +151,7 @@ function clean(id = 17) {
 def _picker_source():
     api = (ROOT / "static/js/api.js").read_text()
     editor = (ROOT / "static/js/editor.js").read_text()
-    imports = (ROOT / "static/js/import.js").read_text()
+    imports = read_import_source()
     return "\n".join([
         api[api.index("const EditorState ="):api.index("// Global variables")],
         editor[editor.index("function backupEditorState"):editor.index("// Custom Premium Confirmation Modal")],
@@ -159,7 +160,7 @@ def _picker_source():
 
 
 def test_association_picker_is_lazy_bounded_and_preserves_user_state():
-    imports = (ROOT / 'static/js/import.js').read_text()
+    imports = read_import_source()
     deletion = imports[
         imports.index('async function loadQuestionDeleteImpact'):imports.index('// Toggle Paper Analysis reveal')
     ]
@@ -296,7 +297,7 @@ function startNewQuestion() {clean(null);}
 
 
 def test_editor_switch_cancels_stale_gets_and_association_jump_fetches_once():
-    imports = (ROOT / "static/js/import.js").read_text()
+    imports = read_import_source()
     source = imports[imports.index("// Jump to select another question by ID"):imports.index("window.reloadCurrentQuestionSilently =")]
     # No response resolves: this exercises the actual transition and cancellation
     # paths without requiring a rendered browser or touching any local service.

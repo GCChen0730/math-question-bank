@@ -2,10 +2,11 @@
 from pathlib import Path
 
 from test_knowledge_points_frontend import run_js, section
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-IMPORT = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+IMPORT = read_import_source()
 EDITOR = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
 MODAL = section(IMPORT, "let temporaryClassifyData =", "// Delete Question")
 NODES = section(EDITOR, "function knowledgePointNode", "function currentKnowledgePointLocation")

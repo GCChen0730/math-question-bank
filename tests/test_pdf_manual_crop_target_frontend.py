@@ -8,6 +8,7 @@ import pytest
 from test_document_projects_frontend import run_node
 from test_import_source_review import review_script  # noqa: F401
 from test_pdf_layout_frontend import pdf_script  # noqa: F401
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="module")
 def crop_script(pdf_script):
-    source = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+    source = read_import_source()
     begin = source.index("function openPdfCropModalForQuestion(")
     opening = source[begin:source.index("function renderPdfPagesThumbnails(", begin)]
     api = (ROOT / "static/js/api.js").read_text(encoding="utf-8")

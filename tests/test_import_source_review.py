@@ -9,6 +9,7 @@ import subprocess
 import pytest
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(scope="module")
 def review_script():
-    source = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+    source = read_import_source()
     api_source = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
     editor_source = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
 

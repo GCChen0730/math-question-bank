@@ -1,8 +1,10 @@
 from pathlib import Path
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
+from frontend_sources import import_files
 import shutil
 import subprocess
+from frontend_sources import read_import_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +34,7 @@ def test_cascade_loads_shared_safety_boundary_before_feature_modules():
 def test_untrusted_html_uses_dompurify_and_local_image_allowlist():
     api_source = _read(STATIC_JS_DIR / "api.js")
     editor_source = _read(STATIC_JS_DIR / "editor.js")
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     paper_source = _read(STATIC_JS_DIR / "paper.js")
 
     assert "window.MathBankSafe = MathBankSafe" in api_source
@@ -194,7 +196,7 @@ def test_explicit_settings_refresh_preserves_dirty_editor_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     helper_start = import_source.index("window.reloadCurrentQuestionSilently = function()")
     helper_end = import_source.index("// Save/Update Question", helper_start)
     helper_source = import_source[helper_start:helper_end]
@@ -430,7 +432,7 @@ def test_delayed_tikz_auto_compile_rejects_old_editor_session_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     helper_start = import_source.index("window.extractTikzCodeFromTextarea = function(")
     helper_end = import_source.index("\n        });\n\n        // 单题一键补全", helper_start)
     helper_source = import_source[helper_start:helper_end]
@@ -495,7 +497,7 @@ def test_failed_tikz_generation_keeps_selected_reference_for_retry_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     state_start = import_source.index("const tikzWorkbenchState = {")
     state_end = import_source.index("function setTikzWorkbenchStatus", state_start)
     state_source = import_source[state_start:state_end]
@@ -566,7 +568,7 @@ def test_import_answer_generation_rejects_replaced_question_set_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     helpers_start = import_source.index("const parsedSourceVisionVerifications = new WeakMap()")
     helpers_end = import_source.index("function blockImportResetWhileSaving()", helpers_start)
     helpers_source = import_source[helpers_start:helpers_end]
@@ -702,7 +704,7 @@ def test_document_poll_generation_rejects_old_terminal_callbacks_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     helper_start = import_source.index("let documentImportTaskGeneration = 0")
     helper_end = import_source.index("function cancelCurrentImportTask()", helper_start)
     helper_source = import_source[helper_start:helper_end]
@@ -757,7 +759,7 @@ if (!finishDocumentPoll(newIdentity)) throw new Error('current terminal callback
 
 
 def test_ai_import_values_cannot_break_out_of_attributes_or_textareas():
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     editor_source = _read(STATIC_JS_DIR / "editor.js")
 
     assert 'value="${q.source || \'\'}"' not in import_source
@@ -788,7 +790,7 @@ def test_fetch_token_is_limited_to_same_origin_api_writes_and_supports_request()
 
 
 def test_question_selection_and_save_are_transactional():
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     editor_source = _read(STATIC_JS_DIR / "editor.js")
     select_start = import_source.index("function selectQuestion(item, options = {})")
     select_end = import_source.index("window.reloadCurrentQuestionSilently", select_start)
@@ -820,8 +822,10 @@ def test_question_selection_and_save_are_transactional():
     assert "window.isQuestionSaveInFlight" in import_source
     assert "window.isQuestionSaveInFlight && window.isQuestionSaveInFlight()" in editor_source
 
-    for name in ("api.js", "editor.js", "ocr.js", "import.js", "paper.js"):
+    for name in ("api.js", "editor.js", "ocr.js", "paper.js"):
         assert "new Promise(async" not in _read(STATIC_JS_DIR / name)
+    for path in import_files():
+        assert "new Promise(async" not in _read(path)
 
 
 def test_request_snapshot_keeps_post_submit_edits_dirty_in_real_js():
@@ -951,7 +955,7 @@ def test_clear_and_session_reset_entries_block_while_save_is_in_flight():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     editor_source = _read(STATIC_JS_DIR / "editor.js")
     guard_start = import_source.index("function blockEditorSessionChangeWhileSaving()")
     guard_end = import_source.index("window.isQuestionSaveInFlight", guard_start)
@@ -1021,7 +1025,7 @@ if (confirmCalls !== 1) throw new Error('clear stayed blocked after save settled
 
 
 def test_parsed_question_imports_use_question_identity_and_generation():
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     save_start = import_source.index("function captureParsedQuestionSaveSnapshot(index, q, card)")
     save_end = import_source.index("function confirmClearAllParsed()", save_start)
     save_source = import_source[save_start:save_end]
@@ -1053,7 +1057,7 @@ def test_shutdown_request_is_bound_to_the_rendered_server_instance():
 
 
 def test_duplicate_checks_are_click_triggered_snapshot_bound_and_explicitly_overridden():
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     render_start = import_source.index("function renderParsedQuestionsList(questions)")
     render_end = import_source.index("function setupCardCategoryLinkage", render_start)
@@ -1120,7 +1124,7 @@ def test_duplicate_checks_are_click_triggered_snapshot_bound_and_explicitly_over
 def test_bounded_parsed_import_pool_never_exceeds_three_workers_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     pool_start = import_source.index("async function runParsedSavePool")
     pool_end = import_source.index("function saveAllParsedQuestions()", pool_start)
     pool_source = import_source[pool_start:pool_end]
@@ -1156,7 +1160,7 @@ let peak = 0;
 
 def test_shared_question_preview_pipeline_is_used_by_editor_and_duplicate_review():
     editor_source = _read(STATIC_JS_DIR / "editor.js")
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
 
     helper_start = editor_source.index("function renderQuestionPreviewContent")
     helper_end = editor_source.index(
@@ -1222,7 +1226,7 @@ def test_parsed_save_generation_prevents_index_reuse_and_stale_callback_in_real_
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    import_source = _read(STATIC_JS_DIR / "import.js")
+    import_source = read_import_source()
     helpers_start = import_source.index("const parsedSourceVisionVerifications = new WeakMap()")
     helpers_end = import_source.index("function openImportModal()", helpers_start)
     helpers_source = import_source[helpers_start:helpers_end]

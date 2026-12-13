@@ -7,10 +7,11 @@ import pytest
 
 from test_ai_knowledge_points_frontend import MODAL, NODES, SETUP
 from test_knowledge_points_frontend import STATE, section
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-IMPORT = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+IMPORT = read_import_source()
 SAVE = section(IMPORT, "function saveQuestion(skipCheck = false)", "// AI classification modal handlers")
 
 

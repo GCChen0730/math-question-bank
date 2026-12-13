@@ -147,9 +147,8 @@ def test_tex_upload_endpoint_decodes_source_and_nested_title(client):
 
 
 def test_frontend_tex_selection_keeps_local_read_fallback():
-    source = (os.path.dirname(os.path.dirname(__file__)) + "/static/js/import.js")
-    with open(source, encoding="utf-8") as handle:
-        import_source = handle.read()
+    from frontend_sources import read_import_source
+    import_source = read_import_source()
 
     assert "decodeTexFileLocally(file)" in import_source
     assert "local_read_fallback: true" in import_source

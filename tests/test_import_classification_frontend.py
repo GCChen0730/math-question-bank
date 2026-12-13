@@ -10,13 +10,14 @@ import pytest
 from test_document_import_resilience_frontend import session_harness
 from test_import_source_review import review_script  # noqa: F401
 from test_pdf_layout_frontend import pdf_script  # noqa: F401
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def linkage_script():
-    source = (ROOT / 'static/js/import.js').read_text()
+    source = read_import_source()
     start = source.index('function setupCardCategoryLinkage(')
     return source[start:source.index('function renderParsedCardPreview(', start)]
 

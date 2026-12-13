@@ -13,6 +13,7 @@ import pytest
 
 from test_import_source_review import review_script  # reuse the existing DOM/event harness
 from test_preview_browser import browser, complete_import_fixture_categories  # isolated app/session
+from frontend_sources import read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,7 +132,7 @@ def test_pdf_strategy_markup_defaults_to_layout_aware():
 
 @pytest.fixture(scope="module")
 def pdf_script(review_script):
-    source = (ROOT / "static/js/import.js").read_text(encoding="utf-8")
+    source = read_import_source()
 
     def section(start, end):
         begin = source.index(start)
