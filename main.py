@@ -73,6 +73,7 @@ from mathbank.database import (
 from mathbank.sub_knowledge import detect_curriculum_version, normalize_sub_knowledge
 from mathbank import document_pipeline, paper_selection_pipeline, question_write
 from mathbank import question_assets, question_duplicate_service
+from mathbank import document_pipeline
 from mathbank import metadata_config
 from mathbank import system_service
 from mathbank import ocr_service
@@ -89,7 +90,7 @@ def find_source_page_by_overlap(*args, **kwargs):
     # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
     # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
     from mathbank import document_pipeline as _dp
-    return _dp.find_source_page_by_overlap(*args, **kwargs)
+    return _dp.find_source_page_by_overlap_impl(*args, **kwargs)
 
 
 def ocr_pdf_page_image(*args, **kwargs):
@@ -150,7 +151,7 @@ def validate_import_knowledge(*args, **kwargs):
     # 转发前把补丁面名称同步进实现模块，保证裸名引用看到当前值。
     from mathbank import document_pipeline as _dp
     _dp.normalize_import_classifications = normalize_import_classifications
-    return _dp.validate_import_knowledge(*args, **kwargs)
+    return _dp.validate_import_knowledge_impl(*args, **kwargs)
 
 
 from mathbank.question_reads import find_association_candidates, question_summary_load_options
@@ -778,18 +779,11 @@ DOCUMENT_PROJECTS = None if IS_TESTING else DocumentProjectStore(DOCUMENT_PROJEC
 
 
 def _document_project_service():
-    if PDF_CLOUD_ONLY or DOCUMENT_PROJECTS is None:
-        return None
-    return DocumentProjectService(DOCUMENT_PROJECTS, DOCUMENT_TASKS,
-        source_reader=lambda task_id, task: _read_document_source(task_id, task),
-        asset_resolver=lambda url: resolve_upload_asset(url, uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL, require_file=False))
+    return document_pipeline._document_project_service(sys.modules[__name__])
 
 
 def _sync_document_project(task_id, snapshot):
-    service = _document_project_service()
-    if service:
-        service.sync(task_id, snapshot)
+    return document_pipeline._sync_document_project(sys.modules[__name__], task_id, snapshot)
 
 
 DOCUMENT_TASKS = DurableDocumentTasks(
@@ -807,74 +801,19 @@ _DOCUMENT_PROJECT_STOP = threading.Event()
 
 
 def _document_request_id(value):
-    value = str(value or "").strip()
-    if value and not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", value):
-        raise HTTPException(status_code=400, detail="文档请求标识格式无效。")
-    return value
+    return document_pipeline._document_request_id(sys.modules[__name__], value)
 
 
 def _document_curriculum_sha256():
-    # Directory order determines classification priority, so its order is part
-    # of this stable serialization rather than sorting the textbook keys away.
-    return hashlib.sha256(json.dumps(get_current_curriculum(), ensure_ascii=False,
-        separators=(",", ":")).encode("utf-8")).hexdigest()
+    return document_pipeline._document_curriculum_sha256(sys.modules[__name__])
 
 
 def _register_document_input(task_id, content, document_type, filename, **options):
-    from mathbank.tiered_storage import get_storage
-    storage = get_storage()
-    if storage:
-        storage.save_received(content, filename, document_type)
-    persistent = DOCUMENT_TASK_STORE is not None and not (PDF_CLOUD_ONLY and document_type == "pdf")
-    source = (DOCUMENT_TASK_STORE.source(task_id, content) if persistent else
-              {"sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content)})
-    if not persistent:
-        DOCUMENT_TASK_INPUTS[task_id] = content
-    return {**source, "document_type": document_type, "filename": filename, "options": options,
-            "curriculum_sha256": _document_curriculum_sha256()}
+    return document_pipeline._register_document_input(sys.modules[__name__], task_id, content, document_type, filename, **options)
 
 
 def _document_status(task_id, task):
-    result = {key: value for key, value in task.items()
-              if key not in {"pdf_resume_state", "pdf_split_resume_state", "docx_resume_state", "document_input", "retained_at"}}
-    result["task_id"] = task_id
-    project_id = task.get("project_id")
-    if project_id and DOCUMENT_PROJECTS and not PDF_CLOUD_ONLY:
-        try:
-            metadata = DOCUMENT_PROJECTS.get(project_id)
-            result.update(project_id=project_id, project_revision=metadata["revision"],
-                expires_at=metadata["expires_at"], retention_days=7)
-            revision_receipt = _document_project_service().validated_initial_revision_receipt(project_id)
-            if revision_receipt is not None:
-                result["project_revision_receipt"] = revision_receipt
-            if result.get("data"):
-                result["data"] = _document_project_service().question_ids(project_id, result["data"])
-        except DocumentProjectError:
-            result["project_warning"] = "本地工程暂不可用，已有任务结果仍保留。"
-    source_matches = (task.get("diagnostics") or {}).get("source_matches", [])
-    occurrences = {}
-    for index, question in enumerate(result.get("data") or []):
-        scopes = sorted((str(row.get("field", "")), row["source_start"], row["source_end"])
-                        for row in source_matches if row.get("question_index") == index
-                        and type(row.get("source_start")) is int and type(row.get("source_end")) is int)
-        identity = json.dumps(scopes or [question.get("content", ""), question.get("answer_markdown", "")], ensure_ascii=False)
-        digest = hashlib.sha256(identity.encode()).hexdigest()
-        occurrence = occurrences.get(digest, 0)
-        occurrences[digest] = occurrence + 1
-        question["import_item_id"] = question.get("project_card_id") or f"{task_id}:{digest}:{occurrence}"
-    result["source_available"] = bool(task.get("document_input")) and (
-        DOCUMENT_TASK_STORE.has_source(task_id) if DOCUMENT_TASK_STORE and not (
-            PDF_CLOUD_ONLY and task.get("document_type") == "pdf") else task_id in DOCUMENT_TASK_INPUTS)
-    pdf_partial_resume = _can_resume_cloud_pdf_partial(task_id, task)
-    pdf_split_resume = _can_retry_pdf_split(task_id, task)
-    result["can_resume"] = result["source_available"] and (
-        pdf_partial_resume or pdf_split_resume or (task.get("status") in {"error", "interrupted"}
-        and not (PDF_CLOUD_ONLY and task.get("document_type") == "pdf")))
-    if result["can_resume"] and pdf_split_resume:
-        result["resume_action"] = "retry_split"
-    if result["can_resume"]:
-        result["recovery_message"] = "已保留文档及成功阶段，可继续处理；不会重新识别已完成页面。"
-    return result
+    return document_pipeline._document_status(sys.modules[__name__], task_id, task)
 from mathbank.pdf_ocr_capacity import PdfOcrCapacity, configured_pdf_ocr_concurrency
 PDF_OCR_CAPACITY = PdfOcrCapacity(configured_pdf_ocr_concurrency())
 # Auxiliary OCR/verification retains its four-request lane, sharing the same
@@ -3009,104 +2948,7 @@ def manual_crop_pdf(payload: dict):
 
 
 def _manual_crop_pdf_impl(payload, project_id=None):
-    try:
-        import math
-
-        if not isinstance(payload, dict):
-            raise ValueError("裁剪参数格式不正确。")
-        try:
-            task_id = str(uuid.UUID(str(payload.get("task_id", ""))))
-        except (ValueError, AttributeError) as exc:
-            raise ValueError("任务 ID 格式不正确。") from exc
-        task = DOCUMENT_TASKS.snapshot(task_id)
-        if project_id:
-            metadata = DOCUMENT_PROJECTS.get(project_id)
-            task = DOCUMENT_PROJECTS.load_task(project_id)
-            task_id = metadata.get("task_id") or project_id
-            task = {**task, "document_type":"pdf"}
-        if not task or task.get("document_type") != "pdf":
-            return JSONResponse(
-                content={"status": "error", "message": "未找到对应的 PDF 任务！"},
-                status_code=404,
-            )
-        if not project_id and task.get("status") in {"cancelled", "error"}:
-            raise ValueError("已取消或失败的 PDF 任务不能再裁剪。")
-        page_index = int(payload.get("page_index", 0))
-        selected_numbers = task.get("page_numbers")
-        if page_index < 0 or (
-            isinstance(selected_numbers, list) and page_index + 1 not in selected_numbers
-        ) or (selected_numbers is None and page_index >= MAX_PDF_TASK_PAGES):
-            raise ValueError("页码越界。")
-        ymin = float(payload.get("ymin", 0))
-        xmin = float(payload.get("xmin", 0))
-        ymax = float(payload.get("ymax", 0))
-        xmax = float(payload.get("xmax", 0))
-        coordinates = (ymin, xmin, ymax, xmax)
-        if not all(math.isfinite(value) for value in coordinates):
-            raise ValueError("裁剪坐标必须是有限数值。")
-        if not (
-            0 <= ymin < ymax <= 100
-            and 0 <= xmin < xmax <= 100
-        ):
-            raise ValueError("裁剪坐标必须位于 0–100，且框选区域不能为空。")
-
-        img_filename = f"pdf_page_{task_id}_{page_index}.png"
-        img_filepath = Path(TMP_UPLOAD_DIR) / img_filename
-        if project_id and isinstance(selected_numbers, list) and page_index+1 in selected_numbers:
-            page_images = task.get("page_images") or []
-            local_index = selected_numbers.index(page_index+1)
-            if local_index < len(page_images):
-                img_filepath = resolve_upload_asset(page_images[local_index], uploads_dir=UPLOAD_DIR,
-                    url_prefix=UPLOAD_DIR_REL, require_file=False)
-        if project_id and not img_filepath.is_file():
-            # Regenerate pixels from the saved original PDF, with zero AI calls.
-            import pymupdf as fitz
-            with fitz.open(stream=DOCUMENT_PROJECTS.load_source(project_id), filetype="pdf") as document:
-                if page_index >= len(document):
-                    raise ValueError("页码越界。")
-                pixmap = document[page_index].get_pixmap(matrix=fitz.Matrix(2, 2))
-                img_filepath = Path(TMP_UPLOAD_DIR) / img_filename
-                pixmap.save(str(img_filepath))
-                DOCUMENT_PROJECTS.register_assets(project_id, [f"/{UPLOAD_DIR_REL}/tmp/{img_filename}"])
-        if not img_filepath.is_file() or img_filepath.is_symlink():
-            return JSONResponse(
-                content={"status": "error", "message": "未找到对应的 PDF 页面图片！"},
-                status_code=404
-            )
-            
-        with Image.open(img_filepath) as img:
-            img.load()
-            w, h = img.size
-
-            # Convert percentage to pixels.
-            left = max(0, min((xmin / 100.0) * w, w - 1))
-            top = max(0, min((ymin / 100.0) * h, h - 1))
-            right = max(left + 1, min((xmax / 100.0) * w, w))
-            bottom = max(top + 1, min((ymax / 100.0) * h, h))
-            cropped = img.crop((left, top, right, bottom))
-
-        crop_filename = f"pdf_crop_{task_id}_{uuid.uuid4().hex[:12]}.png"
-        crop_filepath = Path(TMP_UPLOAD_DIR) / crop_filename
-        cropped.save(crop_filepath, format="PNG")
-        
-        img_url = f"/{UPLOAD_DIR_REL}/tmp/{crop_filename}"
-        if project_id:
-            DOCUMENT_PROJECTS.register_assets(project_id, [img_url])
-            DOCUMENT_TASKS.add_temp_asset(task_id, img_url)
-        elif not DOCUMENT_TASKS.add_temp_asset(task_id, img_url):
-            crop_filepath.unlink(missing_ok=True)
-            raise ValueError("任务记录已过期，无法登记裁剪图片。")
-        return {"status": "success", "image_path": img_url}
-    except ValueError as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"手动裁剪失败: {str(e)}"},
-            status_code=400,
-        )
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"手动裁剪失败: {str(e)}"},
-            status_code=500
-        )
+    return document_pipeline._manual_crop_pdf_impl(sys.modules[__name__], payload, project_id)
 
 
 
@@ -3137,47 +2979,19 @@ def ai_select_paper(payload: dict, db: Session = Depends(get_db)):
 
 
 def _can_resume_cloud_pdf_partial(task_id, task):
-    from mathbank.pdf_partial import resumable_checkpoint
-    return (PDF_CLOUD_ONLY and task.get("status") in {"completed", "error", "interrupted"}
-            and resumable_checkpoint({**task, "task_id": task_id}))
+    return document_pipeline._can_resume_cloud_pdf_partial(sys.modules[__name__], task_id, task)
 
 
 def _restart_cloud_pdf_partial(task_id):
-    # The original manager only restarts error/interrupted jobs.  This narrow
-    # branch admits a completed partial page receipt, under the same task lock.
-    # A running/queued duplicate can never transition back to pending.
-    with DOCUMENT_TASKS._lock:
-        record = DOCUMENT_TASKS._records.get(task_id)
-        if (record is None or record.future is not None
-                or not _can_resume_cloud_pdf_partial(task_id, record.state)):
-            raise ValueError("该 PDF 补做任务已在处理或当前不能继续。")
-        if record.state.get("status") == "completed":
-            record.state["status"] = "interrupted"
-        DOCUMENT_TASKS.restart(task_id)
+    return document_pipeline._restart_cloud_pdf_partial(sys.modules[__name__], task_id)
 
 
 def _can_retry_pdf_split(task_id, task):
-    from mathbank.pdf_partial import source_binding
-
-    state = task.get("pdf_split_resume_state")
-    return bool(PDF_CLOUD_ONLY and task.get("document_type") == "pdf"
-                and task.get("status") == "error" and isinstance(state, dict)
-                and state.get("task_id") == task_id
-                and state.get("binding") == source_binding(task.get("document_input") or {}))
+    return document_pipeline._can_retry_pdf_split(sys.modules[__name__], task_id, task)
 
 
 def _pdf_split_asset_hashes(urls, *, check_cancelled):
-    hashes = {}
-    for url in dict.fromkeys(urls):
-        check_cancelled()
-        path = resolve_upload_asset(url, uploads_dir=UPLOAD_DIR, url_prefix=UPLOAD_DIR_REL)
-        digest = hashlib.sha256()
-        with path.open("rb") as stream:
-            for data in iter(lambda: stream.read(1024 * 1024), b""):
-                check_cancelled()
-                digest.update(data)
-        hashes[url] = digest.hexdigest()
-    return hashes
+    return document_pipeline._pdf_split_asset_hashes(sys.modules[__name__], urls, check_cancelled=check_cancelled)
 
 
 def run_pdf_parsing_task(
@@ -3222,62 +3036,7 @@ def run_pdf_parsing_task(
 # ----------------- PDF Upload & Task Routing Endpoints -----------------
 
 def _queue_document_upload(content, filename, document_type, client_request_id, options, function, call_args):
-    """One request identity owns one immutable upload and one dispatch."""
-    with DOCUMENT_TASKS._request_lock:
-        if client_request_id:
-            with DOCUMENT_TASKS._lock:
-                previous_id = next((identifier for identifier, record in DOCUMENT_TASKS._records.items()
-                                    if record.state.get("client_request_id") == client_request_id), None)
-            previous = DOCUMENT_TASKS.snapshot(previous_id) if previous_id else None
-            if previous is not None:
-                source = previous.get("document_input") or {}
-                if (source.get("sha256") != hashlib.sha256(content).hexdigest()
-                        or source.get("bytes") != len(content) or source.get("filename") != filename
-                        or source.get("document_type") != document_type or source.get("options") != options):
-                    raise HTTPException(status_code=409, detail="本次上传标识已绑定其他文件或设置，请重新选择文件。")
-                return {"status": "success", "task_id": previous_id, "client_request_id": client_request_id,
-                        **({"project_id":previous["project_id"]} if previous.get("project_id") else {})}
-        project_id = None
-        if document_type == "pdf" and DOCUMENT_PROJECTS and not PDF_CLOUD_ONLY:
-            digest = hashlib.sha256(content).hexdigest()
-            existing = next((row for row in DOCUMENT_PROJECTS.find_existing(digest)
-                             if row.get("options") == options), None)
-            if existing:
-                project_id = existing["project_id"]
-                DOCUMENT_PROJECTS.touch(project_id)
-                live = DOCUMENT_TASKS.snapshot(existing.get("task_id")) if existing.get("task_id") else None
-                if live:
-                    return {"status":"success","task_id":existing["task_id"],"project_id":project_id,
-                            "reused_project":True,"client_request_id":client_request_id}
-                return {**_dispatch_document_project(project_id),"reused_project":True,
-                        "client_request_id":client_request_id}
-        task_id = str(uuid.uuid4())
-        if document_type == "pdf" and DOCUMENT_PROJECTS and not PDF_CLOUD_ONLY:
-            try:
-                project = DOCUMENT_PROJECTS.create(content, filename, options,
-                    copy.deepcopy(get_current_curriculum()), task_id)
-                project_id = project["project_id"]
-            except DocumentProjectError as exc:
-                raise HTTPException(400, str(exc)) from exc
-        source_input = _register_document_input(task_id, content, document_type, filename, **options)
-        try:
-            DOCUMENT_TASKS.create(task_id, status="pending", document_type=document_type, temp_assets=[],
-                log="任务已排队，正在准备提取题目与配图...", client_request_id=client_request_id,
-                document_input=source_input, **({"project_id":project_id} if project_id else {}))
-            if DOCUMENT_TASKS.request_cancelled(client_request_id):
-                DOCUMENT_TASKS.cancel(task_id)
-            else:
-                try:
-                    DOCUMENT_TASKS.submit(task_id, function, task_id, content, filename, *call_args)
-                except ValueError:
-                    if not DOCUMENT_TASKS.is_cancelled(task_id):
-                        raise
-        except TaskQueueFull as exc:
-            DOCUMENT_TASKS.remove(task_id)
-            DOCUMENT_TASK_INPUTS.pop(task_id, None)
-            raise HTTPException(status_code=429, detail=str(exc)) from exc
-        return {"status": "success", "task_id": task_id, "client_request_id": client_request_id,
-                **({"project_id":project_id,"project_revision":0,"expires_at":project["expires_at"]} if project_id else {})}
+    return document_pipeline._queue_document_upload(sys.modules[__name__], content, filename, document_type, client_request_id, options, function, call_args)
 
 
 PDF_MINERU_FIGURE_MODES = frozenset({"system", "mineru", "existing"})
@@ -3286,9 +3045,7 @@ PDF_OPTIONAL_SETTINGS = frozenset({"whole_page_ocr_dpi", "pdf_mineru_figures", "
 
 
 def _valid_pdf_split_model(value):
-    return isinstance(value, str) and (not value or bool(re.fullmatch(
-        r"(?:DEEPSEEK|SILICONFLOW|BAILIAN|ZHONGZHAN_GPT|ZHONGZHAN_CLAUDE)/[A-Za-z0-9_.:/()\-]{1,160}", value
-    )))
+    return document_pipeline._valid_pdf_split_model(sys.modules[__name__], value)
 
 
 @app.post("/api/upload/pdf-task")
@@ -3372,46 +3129,7 @@ def upload_pdf_task(
 
 @serialize_asset_lifecycle
 def _delete_task_temp_assets(paths: list) -> int:
-    """Retain task files recoverably so old drafts and result URLs still work."""
-    removed = 0
-    tmp_root = Path(TMP_UPLOAD_DIR).resolve()
-    # Old clients/databases may still contain durable references into tmp.
-    # Keep them in place for exports and full backups as well as HTTP reads.
-    from mathbank.database import SessionLocal
-    try:
-        with SessionLocal() as db:
-            referenced = _referenced_question_assets(db)
-        if DOCUMENT_PROJECTS:
-            for url in DOCUMENT_PROJECTS.referenced_assets():
-                try:
-                    referenced.add(resolve_upload_asset(url, uploads_dir=UPLOAD_DIR,
-                        url_prefix=UPLOAD_DIR_REL, require_file=False))
-                except AssetSecurityError:
-                    pass
-    except Exception as exc:
-        print(f"[Storage Retention] Could not verify task image references; kept files ({type(exc).__name__}).")
-        return 0
-    for url in paths or []:
-        try:
-            full_path = resolve_upload_asset(
-                str(url),
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-                require_file=False,
-            )
-        except AssetSecurityError:
-            continue
-        if full_path.parent != tmp_root or full_path in referenced:
-            continue
-        if full_path.is_file():
-            try:
-                removed += int(quarantine_asset(
-                    str(url), uploads_dir=UPLOAD_DIR,
-                    url_prefix=UPLOAD_DIR_REL, reason="document-task-expired-or-cancelled",
-                ))
-            except (OSError, AssetLifecycleError):
-                pass
-    return removed
+    return document_pipeline._delete_task_temp_assets(sys.modules[__name__], paths)
 
 
 def run_docx_parsing_task(
@@ -3568,149 +3286,21 @@ def resume_document_task(task_id: str):
 
 
 def _restore_document_project_asset(url):
-    """Old task TTL may have retired pixels before the project was adopted."""
-    path = resolve_upload_asset(url, uploads_dir=UPLOAD_DIR,
-                               url_prefix=UPLOAD_DIR_REL, require_file=False)
-    if not path.exists():
-        from mathbank.asset_lifecycle import restore_asset
-        restore_asset(path, uploads_dir=UPLOAD_DIR)
-    return path
+    return document_pipeline._restore_document_project_asset(sys.modules[__name__], url)
 
 
 @project_dispatch_guard(lambda: DOCUMENT_TASKS, lambda: DOCUMENT_PROJECTS)
 def _dispatch_document_project(project_id, analyze=False):
-    service = _document_project_service()
-    if not service:
-        raise HTTPException(404,"本地工程服务未启用。")
-    metadata = DOCUMENT_PROJECTS.touch(project_id)
-    previous = DOCUMENT_PROJECTS.load_task(project_id)
-    old_task_id = metadata.get("task_id")
-    live = DOCUMENT_TASKS.snapshot(old_task_id) if old_task_id else None
-    if live and old_task_id in service.active_task_ids():
-        raise HTTPException(409,"该工程仍在处理中，请等待当前任务结束。")
-    draft = DOCUMENT_PROJECTS.get_draft(project_id).get("payload") or {}
-    state = service.checkpoint(project_id,analyze=analyze)
-    content = DOCUMENT_PROJECTS.load_source(project_id)
-    options = dict(metadata["options"])
-    task_id = str(uuid.uuid4())
-    if state:
-        from mathbank.pdf_task_resume import prepare_pdf_checkpoint, seal_pdf_checkpoint
-        state = prepare_pdf_checkpoint(state,task_id=state["task_id"],
-            document_sha256=metadata["source_sha256"],page_indices=state["page_indices"],
-            strategy=state["strategy"],verify_suspicions=state["verify_suspicions"],
-            resolve_asset=_restore_document_project_asset)
-        old_namespace = state.get("source_namespace") or state["task_id"].replace("-", "")[:16]
-        state["run"] -= 1  # The worker, rather than this validation, owns the next run number.
-        state.update(task_id=task_id,source_namespace=old_namespace)
-        if analyze:
-            state.pop("accepted_split",None)
-            state.pop("split_input",None)
-            state["page_edits"] = copy.deepcopy(draft.get("page_edits") or [])
-            state["analyze_local_only"] = True
-            state["force_structure"] = True
-        state = seal_pdf_checkpoint(state,assets=[],resolve_asset=_restore_document_project_asset)
-    source_input = _register_document_input(task_id,content,"pdf",metadata["filename"],**options)
-    DOCUMENT_PROJECTS.bind_task(project_id,task_id)
-    carried_assets = []
-    for url in previous.get("temp_assets") or []:
-        if state and url not in state.get("assets", {}):
-            path = resolve_upload_asset(url, uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL, require_file=False)
-            if path.name.startswith(("pdf_page_", "pdf_detail_", "pdf_ocr300_")) and not path.is_file():
-                # Failed registration of an obsolete navigation/detail cache
-                # is not part of the sealed source and can be rendered anew.
-                continue
-        carried_assets.append(url)
-    base = dict(project_id=project_id,document_type="pdf",document_input=source_input,
-                temp_assets=carried_assets,
-                diagnostics=copy.deepcopy(previous.get("diagnostics") or {}),
-                pdf_source_pages=copy.deepcopy(previous.get("pdf_source_pages") or []))
-    if state:
-        base["pdf_resume_state"] = state
-    pending_fragment_source = bool(state
-        and state.get("transcription_protocol") == "mathbank.pdf-page-fragments.v2"
-        and any(str(index) not in state.get("pages", {})
-            for index in state["page_indices"]
-            if index not in state.get("blank_page_indices", [])))
-    if draft.get("questions") and not analyze and not pending_fragment_source:
-        restored_diagnostics = copy.deepcopy(draft.get("diagnostics") or previous.get("diagnostics") or {})
-        restored_diagnostics["pdf_draft_restore"] = {"working_copy": True}
-        restored_partial = draft.get("partial")
-        if type(restored_partial) is not bool:
-            restored_partial = previous.get("partial")
-        if type(restored_partial) is not bool:
-            local_draft = restored_diagnostics.get("pdf_local_draft") or {}
-            restored_partial = bool(restored_diagnostics.get("pdf_project_partial")
-                or local_draft.get("status") in {"manual", "partial"}
-                or local_draft.get("unresolved_ranges") or local_draft.get("manual_reasons"))
-        DOCUMENT_TASKS.create(task_id,**base)
-        DOCUMENT_TASKS.complete(task_id,data=draft["questions"],log="已恢复本地校对稿，可继续编辑或入库。",
-            partial=restored_partial,
-            page_images=draft.get("pageImages") or previous.get("page_images") or [],
-            page_numbers=draft.get("pageNumbers") or previous.get("page_numbers") or [],
-            diagnostics=restored_diagnostics)
-    else:
-        DOCUMENT_TASKS.create(task_id,status="pending",log="正在复用本地工程中的已完成阶段...",**base)
-        try:
-            DOCUMENT_TASKS.submit(task_id,run_pdf_parsing_task,task_id,content,metadata["filename"],
-                generate_answers=options.get("generate_answers",False),page_range=options.get("page_range"),
-                pdf_strategy=options.get("pdf_strategy","layout_aware"),
-                pdf_verify_suspicions=options.get("pdf_verify_suspicions",True),resume_state=state,
-                **{key: value for key, value in options.items() if key in PDF_OPTIONAL_SETTINGS})
-        except TaskQueueFull as exc:
-            DOCUMENT_TASKS.fail(task_id,"当前任务较多，工程已保留，请稍后继续。")
-            raise HTTPException(429,str(exc)) from exc
-    return {"status":"success","task_id":task_id,"project_id":project_id,
-            "project_revision":metadata["revision"],"expires_at":metadata["expires_at"]}
+    return document_pipeline._dispatch_document_project(sys.modules[__name__], project_id, analyze)
 
 
 @serialize_asset_lifecycle
 def _release_document_project_assets(urls):
-    """Purge only owned page/detail caches; question figures remain recoverable."""
-    if not urls:
-        return {"deleted":0,"retained_figures":0}
-    from mathbank.database import SessionLocal
-    try:
-        protected = DOCUMENT_PROJECTS.referenced_assets() if DOCUMENT_PROJECTS else set()
-        with SessionLocal() as db:
-            referenced = _referenced_question_assets(db)
-        with DOCUMENT_TASKS._lock:
-            for record in DOCUMENT_TASKS._records.values():
-                if record.future is not None:
-                    protected.update(record.state.get("temp_assets") or [])
-    except Exception:
-        return {"deleted":0,"retained":len(urls or []),"cleanup_pending":True}
-    deleted = 0
-    figures = []
-    for url in set(urls or []):
-        if url in protected:
-            continue
-        try:
-            path = resolve_upload_asset(url,uploads_dir=UPLOAD_DIR,url_prefix=UPLOAD_DIR_REL,require_file=False)
-            if path.parent != Path(TMP_UPLOAD_DIR).resolve() or path in referenced:
-                continue
-            if path.name.startswith(("pdf_page_","pdf_detail_","pdf_ocr300_")) and path.is_file() and not path.is_symlink():
-                path.unlink()
-                deleted += 1
-            else:
-                figures.append(url)
-        except (AssetSecurityError,OSError):
-            continue
-    if figures:
-        _delete_task_temp_assets(figures)
-    return {"deleted":deleted,"retained_figures":len(figures)}
+    return document_pipeline._release_document_project_assets(sys.modules[__name__], urls)
 
 
 def _maintain_document_projects():
-    while not _DOCUMENT_PROJECT_STOP.is_set():
-        try:
-            service = _document_project_service()
-            if service:
-                result = DOCUMENT_PROJECTS.cleanup(active_task_ids=service.active_task_ids())
-                _release_document_project_assets(result.get("temp_assets") or [])
-        except Exception as exc:
-            print(f"[Document Projects] Cache cleanup deferred ({type(exc).__name__}).")
-        _DOCUMENT_PROJECT_STOP.wait(60)
+    return document_pipeline._maintain_document_projects(sys.modules[__name__])
 
 
 from mathbank.document_project_api import register_document_project_routes
@@ -3719,19 +3309,7 @@ register_document_project_routes(app,get_service=_document_project_service,
 
 
 def _read_document_source(task_id, task):
-    source = task.get("document_input")
-    if (not isinstance(source, dict) or type(source.get("bytes")) is not int
-            or not 0 <= source["bytes"] <= MAX_PDF_BYTES
-            or not isinstance(source.get("sha256"), str)):
-        raise HTTPException(status_code=409, detail="原文档恢复记录不完整，请重新上传。")
-    try:
-        content = (DOCUMENT_TASK_STORE.source(task_id) if DOCUMENT_TASK_STORE and not (
-            PDF_CLOUD_ONLY and source.get("document_type") == "pdf") else DOCUMENT_TASK_INPUTS[task_id])
-    except (OSError, KeyError, ValueError):
-        raise HTTPException(status_code=409, detail="恢复所需的原文档已不可用，请重新上传。")
-    if len(content) != source["bytes"] or hashlib.sha256(content).hexdigest() != source["sha256"]:
-        raise HTTPException(status_code=409, detail="原文档已变化，未发送任何识别请求。")
-    return content
+    return document_pipeline._read_document_source(sys.modules[__name__], task_id, task)
 
 
 @app.get("/api/tasks/{task_id}/source")
