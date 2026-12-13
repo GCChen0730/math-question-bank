@@ -12,6 +12,7 @@ import threading
 import time
 from typing import Callable, Iterable, Iterator
 
+from mathbank import call_ledger
 from mathbank.task_manager import TaskCancelled
 from mathbank.pdf_ocr_capacity import (
     DEFAULT_PDF_OCR_CONCURRENCY,
@@ -90,7 +91,7 @@ def iter_pdf_page_requests(
                     report["preparation_seconds"] += time.monotonic() - preparing
                 report["prepared"] += 1
                 check_request_cancelled()
-                future = executor.submit(worker, job)
+                future = executor.submit(call_ledger.copy_context().run, worker, job)
                 future.add_done_callback(observe)
                 all_futures.append(future)
                 pending.add(future)

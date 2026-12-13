@@ -14,6 +14,7 @@ import json
 import re
 import threading
 
+from . import call_ledger
 from .ai_providers import apply_model_thinking_policy, apply_structured_output_policy, supports_pdf_split_stream
 from .ai_knowledge_points import (
     annotate_ai_knowledge_points, build_ai_knowledge_prompt, load_ai_knowledge_catalog,
@@ -788,7 +789,7 @@ def request_pdf_local_draft_metadata(plan, curriculum, *, provider, post, cache=
             adopt(envelope(groups[0], 1))
         elif groups:
             executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pdf-metadata")
-            futures = {executor.submit(envelope, group, index) for index, group in enumerate(groups, 1)}
+            futures = {executor.submit(call_ledger.copy_context().run, envelope, group, index) for index, group in enumerate(groups, 1)}
             try:
                 while futures:
                     check()

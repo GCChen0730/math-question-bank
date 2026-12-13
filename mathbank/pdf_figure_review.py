@@ -22,6 +22,7 @@ import threading
 from PIL import Image
 import requests
 
+from mathbank import call_ledger
 from mathbank.ai_http import post_chat_completion
 from mathbank.ai_providers import apply_model_thinking_policy, apply_structured_output_policy
 from mathbank.document_requests import DOCUMENT_AI_TIMEOUT_SECONDS
@@ -261,6 +262,9 @@ def review_pdf_figures(pages, *, provider, recrop, post=post_chat_completion, ca
         "reused": 0, "response_reused": 0, "pending": 0, "accepted": 0, "repaired": 0,
         "max_calls": max_calls, "max_workers": max_workers, "attempts": [], "usage": {}, "frame": FRAME,
         "total": 0, "checked": 0, "verified": 0, "corrected": 0, "items": []}
+    if call_ledger.budget_exhausted():
+        summary.update(status="budget_exhausted", reason="budget_limit", budget_exhausted=True)
+        return summary
     budget_lock = threading.Lock()
     snapshots, prepared, states = [], [], []
 
@@ -364,6 +368,8 @@ def review_pdf_figures(pages, *, provider, recrop, post=post_chat_completion, ca
         check()
         if not provider.api_key or not provider.chat_completions_url or not provider.supports_image_input:
             return {"status": "failed", "reason": "provider_unavailable", "entries": {}}
+        if call_ledger.budget_exhausted():
+            return {"status": "failed", "reason": "budget_limit", "entries": {}}
         payload, metadata = _payload(page, figures, stage, provider)
         payload_sha = _digest(payload)
         key = "request:" + _digest({"provider": provider_identity, "payload_sha256": payload_sha})
@@ -409,8 +415,9 @@ def review_pdf_figures(pages, *, provider, recrop, post=post_chat_completion, ca
                     summary["attempts"].append(attempt_record)
             response = None
             try:
-                response = post(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
-                    check_status=False, retry_connection=False, allow_redirects=False)
+                with call_ledger.stage_scope("pdf_figure_review_" + stage):
+                    response = post(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
+                        check_status=False, retry_connection=False, allow_redirects=False)
                 packet = {**marker, "status": "failed", "http_status": response.status_code,
                           **_raw_response(response)}
                 try: body = response.json()
@@ -435,6 +442,13 @@ def review_pdf_figures(pages, *, provider, recrop, post=post_chat_completion, ca
             except TaskCancelled:
                 with _CACHE_LOCK: _put(cache, key, {**marker, "status": "unknown"})
                 raise
+            except call_ledger.CallBudgetExhausted:
+                result = {"status": "failed", "entries": {}, "reason": "budget_limit",
+                          "payload_sha256": payload_sha}
+                with _CACHE_LOCK: _put(cache, key, {**marker, "status": "failed", "result": result})
+                with budget_lock: attempt_record.update(status="failed", reason="budget_limit",
+                    http_status=None)
+                return result
             except Exception as exc:
                 unknown = response is None
                 result = {"status": "unknown" if unknown else "failed", "entries": {},
@@ -453,7 +467,7 @@ def review_pdf_figures(pages, *, provider, recrop, post=post_chat_completion, ca
     def parallel(tasks, stage):
         if not tasks: return []
         executor = ThreadPoolExecutor(max_workers=min(max_workers, len(tasks)), thread_name_prefix="pdf-figure-review")
-        futures = {executor.submit(ask, page, figures, stage): (page, figures) for page, figures in tasks}
+        futures = {executor.submit(call_ledger.copy_context().run, ask, page, figures, stage): (page, figures) for page, figures in tasks}
         results = []
         try:
             pending = set(futures)

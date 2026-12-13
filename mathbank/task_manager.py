@@ -9,6 +9,8 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from . import call_ledger
+
 
 TERMINAL_STATUSES = {"completed", "error", "cancelled"}
 
@@ -195,6 +197,8 @@ class TaskManager:
             result = copy.deepcopy(record.state)
             result["created_at"] = record.created_at.isoformat().replace("+00:00", "Z")
             result["updated_at"] = record.updated_at.isoformat().replace("+00:00", "Z")
+            if call_ledger.has_task(task_id):
+                result["call_ledger"] = call_ledger.summary(task_id, recent=20)
             return result
 
     def retain(self, task_id: str) -> bool:
@@ -229,10 +233,13 @@ class TaskManager:
                 raise ValueError(f"终态任务不能再次提交: {task_id}")
             record.submitted = True
 
+        call_ledger.ensure_task(task_id)
+
         def runner():
             if record.cancel_event.is_set():
                 raise TaskCancelled(f"任务已取消: {task_id}")
-            return function(*args, **kwargs)
+            with call_ledger.task_scope(task_id):
+                return function(*args, **kwargs)
 
         try:
             future = self._executor.submit(runner)
@@ -368,6 +375,7 @@ class TaskManager:
             except Exception:
                 # A failed external cleanup must not prevent bounded eviction.
                 pass
+        call_ledger.release_task(task_id)
 
     def _cleanup_temp_assets_locked(self, record: _TaskRecord) -> None:
         if self._temp_asset_cleanup is None:

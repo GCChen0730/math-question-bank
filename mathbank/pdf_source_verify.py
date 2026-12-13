@@ -19,6 +19,7 @@ import unicodedata
 from typing import Callable
 
 from mathbank import prompts
+from mathbank import call_ledger
 from mathbank.ai_http import post_chat_completion
 from mathbank.ai_providers import apply_model_thinking_policy, resolve_ocr_provider
 from mathbank.asset_security import resolve_upload_asset
@@ -507,6 +508,17 @@ def verify_pdf_source_suspicions(
               "pending": len(required), "skipped": 0, "usage": {}, "notes": [], "items": [], "skipped_reasons": [], "invalid_items": []}
     if not required:
         return report
+    if call_ledger.budget_exhausted():
+        report["status"] = "budget_exhausted"
+        report["skipped"] = len(required)
+        report["skipped_reasons"] = [
+            _skipped_entry(index, questions[index], diagnostics, "budget_limit")
+            for index in required
+        ]
+        report["notes"] = [
+            "模型调用预算已用尽，已跳过原页疑点核对；未发起付费请求。"
+        ]
+        return report
     batches = []
     wanted_pages = set()
     baseline = None
@@ -619,8 +631,9 @@ def _verify_candidate_batch(questions, diagnostics, candidates, page_urls, page_
         check_cancelled()
         report["calls"] = 1
         try:
-            response = post_chat_completion(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
-                                            check_status=False, retry_connection=False)
+            with call_ledger.stage_scope("pdf_source_verify"):
+                response = post_chat_completion(provider, payload, timeout=DOCUMENT_AI_TIMEOUT_SECONDS,
+                                                check_status=False, retry_connection=False)
         except TaskCancelled:
             raise
         except Exception as exc:

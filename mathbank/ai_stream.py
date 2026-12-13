@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import requests
 
+from . import call_ledger
+
 
 MAX_READERS = 4
 MAX_CONTENT_CHARACTERS = 500_000
@@ -221,15 +223,18 @@ def receive_completion(provider, payload, *, post, permit, timeout_seconds,
                     decoder.feed(chunk)
                 except (ValueError, UnicodeError):
                     decoder.error = "流式响应事件无效，未采用不完整结果。"
+                    call_ledger.record_usage(decoder.usage, response=response)
                     publish("response", (200, decoder.response_body(), decoder.stats(), {}))
                     return
                 if decoder.done:
+                    call_ledger.record_usage(decoder.usage, response=response)
                     publish("response", (200, decoder.response_body(), decoder.stats(), {}))
                     return
                 now = time.monotonic()
                 if decoder.content_characters > last_chars and now - last_progress >= 2:
                     publish("progress", decoder.stats())
                     last_chars, last_progress = decoder.content_characters, now
+            call_ledger.record_usage(decoder.usage, response=response)
             publish("response", (200, decoder.response_body(), decoder.stats(), {}))
         except Exception as exc:
             publish("error", exc)
@@ -244,7 +249,9 @@ def receive_completion(provider, payload, *, post, permit, timeout_seconds,
 
     permit.transferred = True
     try:
-        threading.Thread(target=reader, name="mathbank-pdf-sse", daemon=True).start()
+        context = call_ledger.copy_context()
+        threading.Thread(target=context.run, args=(reader,),
+                         name="mathbank-pdf-sse", daemon=True).start()
     except BaseException:
         permit.release()
         raise
