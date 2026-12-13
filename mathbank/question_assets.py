@@ -354,3 +354,132 @@ def rewrite_image_layout_paths(value, replacements: dict[str, str], *, image_key
 
     keys = image_keys if image_keys is not None else {image_key(old): image_key(new) for old, new in replacements.items()}
     return {keys.get(image_key(key), key): settings for key, settings in layouts.items()}
+
+
+# ---- 以下函数由 main.py 迁入（签名不变；全局引用经 host 晚绑定）----
+
+def rollback_question_asset_promotions(host, promotions: 'list[tuple[host.Path, host.Path]]') -> 'None':
+    """Best-effort compensation when a DB transaction rejects promoted files."""
+    for source, destination in reversed(promotions):
+        try:
+            if destination.is_file() and source.is_file():
+                destination.unlink()
+        except OSError as exc:
+            print(f'[Storage Rollback] Failed to restore a promoted asset: {type(exc).__name__}')
+
+
+def _referenced_question_assets(host, db: 'host.Session') -> 'set[host.Path]':
+    """Resolve every stored question image reference with one database query."""
+    resolved_references: set[host.Path] = set()
+    rows = db.query(host.Question._image_paths, host.Question.content, host.Question.answer_markdown, host.Question.review, host.Question._content_tikz_assets, host.Question._answer_tikz_assets, host.Question.tikz_reference_image_path).yield_per(250)
+    for raw_paths, content, answer_markdown, review, content_assets, answer_assets, legacy_reference in rows:
+        references = []
+        try:
+            parsed = host.json.loads(raw_paths or '[]')
+            if not isinstance(parsed, list):
+                raise ValueError('题目图片清单不是数组，已停止清理')
+            references.extend(parsed)
+            references.extend(host.structured_question_assets(content_assets, answer_assets, legacy_reference=legacy_reference))
+        except (TypeError, ValueError) as exc:
+            raise ValueError('题目图片记录损坏，已停止清理') from exc
+        references.extend(host.embedded_question_assets(content, answer_markdown, review))
+        references.extend(host.re.findall('/static/(?:uploads|test_uploads)/[a-zA-Z0-9_./-]+', f"{content or ''}\n{answer_markdown or ''}"))
+        for reference in references:
+            try:
+                resolved = host.resolve_upload_asset(reference, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL, require_file=False)
+            except host.AssetSecurityError:
+                continue
+            resolved_references.add(resolved)
+    return resolved_references
+
+
+def delete_unreferenced_question_assets(host, db: 'host.Session', references) -> 'int':
+    """Retain committed-away images recoverably after checking every reference."""
+    candidates: set[host.Path] = set()
+    for reference in set(references or []):
+        try:
+            candidates.add(host.resolve_upload_asset(reference, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL, require_file=False))
+        except host.AssetSecurityError:
+            print('[Storage Cleanup] Skipped an invalid legacy image path.')
+    if not candidates:
+        return 0
+    referenced = host._referenced_question_assets(db)
+    removed = 0
+    for candidate in candidates:
+        try:
+            if candidate not in referenced:
+                relative = candidate.relative_to(host.Path(host.UPLOAD_DIR).resolve()).as_posix()
+                removed += int(host.quarantine_asset(f'/{host.UPLOAD_DIR_REL}/{relative}', uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL, reason='question-reference-removed'))
+        except (OSError, host.AssetLifecycleError):
+            print('[Storage Cleanup] Skipped an unavailable legacy image path.')
+    return removed
+
+
+def promote_question_temp_assets(host, content: 'str', answer_markdown: 'str', image_paths_list: 'list', *, promotion_log: 'list[tuple[host.Path, host.Path]] | None'=None, path_map: 'dict[str, str] | None'=None) -> 'tuple':
+    """Copy temporary images durably, preserving drafts and shared import cards."""
+    import shutil
+    if not isinstance(image_paths_list, list):
+        raise host.AssetSecurityError('image_paths 必须是插图路径数组。')
+    embedded_paths = host.embedded_question_assets(content, answer_markdown)
+    all_references = [value for value in image_paths_list if value] + embedded_paths
+    canonical_by_input: dict[str, str] = {}
+    resolved_by_canonical: dict[str, host.Path] = {}
+    for reference in all_references:
+        canonical = host.normalize_upload_asset_reference(reference, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL)
+        canonical_by_input[reference] = canonical
+        resolved_by_canonical.setdefault(canonical, host.resolve_upload_asset(canonical, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL))
+    upload_root = host.Path(host.UPLOAD_DIR).resolve()
+    temp_root = host.Path(host.TMP_UPLOAD_DIR).resolve()
+    promoted_by_canonical: dict[str, str] = {}
+    for canonical, source in resolved_by_canonical.items():
+        if source.parent == temp_root:
+            destination_url = f'/{host.UPLOAD_DIR_REL}/{source.name}'
+            destination = host.resolve_upload_asset(destination_url, uploads_dir=upload_root, url_prefix=host.UPLOAD_DIR_REL, require_file=False)
+            from mathbank.asset_lifecycle import restore_asset
+            restore_asset(destination, uploads_dir=upload_root)
+            if destination.exists():
+                with source.open('rb') as original, destination.open('rb') as existing:
+                    while True:
+                        left, right = (original.read(1024 * 1024), existing.read(1024 * 1024))
+                        if left != right:
+                            raise host.AssetSecurityError('目标插图文件已存在且内容不同，已停止覆盖。')
+                        if not left:
+                            break
+            else:
+                output = destination.open('xb')
+                try:
+                    with output, source.open('rb') as original:
+                        shutil.copyfileobj(original, output)
+                        output.flush()
+                        host.os.fsync(output.fileno())
+                except Exception:
+                    destination.unlink(missing_ok=True)
+                    raise
+                if promotion_log is not None:
+                    promotion_log.append((source, destination))
+            promoted_by_canonical[canonical] = host.normalize_upload_asset_reference(destination_url, uploads_dir=upload_root, url_prefix=host.UPLOAD_DIR_REL)
+        elif source.is_relative_to(upload_root):
+            promoted_by_canonical[canonical] = canonical
+        else:
+            raise host.AssetSecurityError('临时插图越出了上传目录。')
+    replacements: dict[str, str] = {}
+    for original, canonical in canonical_by_input.items():
+        promoted = promoted_by_canonical[canonical]
+        replacements[original] = promoted
+        replacements[canonical] = promoted
+    new_content = host.rewrite_question_asset_paths(content, replacements)
+    new_answer = host.rewrite_question_asset_paths(answer_markdown, replacements)
+    if path_map is not None:
+        path_map.update({old: new for old, new in replacements.items() if old != new})
+    updated_paths: list[str] = []
+    for original in image_paths_list:
+        if not original:
+            continue
+        promoted = promoted_by_canonical[canonical_by_input[original]]
+        if promoted not in updated_paths:
+            updated_paths.append(promoted)
+    for embedded in embedded_paths:
+        promoted = promoted_by_canonical[canonical_by_input[embedded]]
+        if promoted not in updated_paths:
+            updated_paths.append(promoted)
+    return (new_content, new_answer, updated_paths)

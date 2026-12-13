@@ -578,3 +578,75 @@ def update_question(
         host, db, db_question, question_id, "update_question",
         duplicate_warning, asset_path_map,
     )
+
+
+# ---- 以下函数由 main.py 迁入（签名不变；全局引用经 host 晚绑定）----
+
+def get_seq_mapping(host, db: 'host.Session', question_ids=None):
+    from mathbank.question_ordering import sequence_mapping
+    return sequence_mapping(db, question_ids)
+
+
+def committed_question_response(host, db: 'host.Session', db_question: 'host.Question', question_id: 'int', *, operation: 'str') -> 'dict':
+    """Serialize a committed write without ever misreporting it as failed."""
+    try:
+        db.refresh(db_question)
+        seq_map = host.get_seq_mapping(db, [question_id])
+        question = db_question.to_dict(host.get_active_version_code())
+        question['question_references'] = host.reference_payloads(db, [db_question]).get(question_id, [])
+        question['version_code'] = host.get_active_version_code()
+        question['active_version_code'] = host.get_active_version_code()
+        question['seq_num'] = seq_map.get(question_id)
+        return {'status': 'success', 'question': question}
+    except Exception as exc:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        print(f'[Question Write] Post-commit {operation} response degraded (type={type(exc).__name__}).')
+        return {'status': 'success', 'question': {'id': question_id}}
+
+
+def prepare_question_assets(host, content: 'str', answer_markdown: 'str', image_paths: 'str', content_tikz_assets: 'host.Optional[str]', tikz_reference_image_path: 'str', answer_tikz_assets: 'str', tikz_code: 'str'=None, *, review: 'str'=None, promotion_log: 'list[tuple[host.Path, host.Path]]', path_map: 'dict[str, str] | None'=None) -> 'tuple[str, str, list[str], str, str, list[dict[str, str]], list[dict[str, str]]]':
+    """Promote and validate all visible and AI-only assets in one policy path."""
+    parsed_img_paths = host.json.loads(image_paths) if image_paths else []
+    if not isinstance(parsed_img_paths, list):
+        raise host.AssetSecurityError('image_paths 必须是插图路径数组。')
+    parsed_img_paths.extend(host.embedded_question_assets(review))
+    parsed_img_paths.extend(host.structured_question_assets(content_tikz_assets, answer_tikz_assets, legacy_reference=tikz_reference_image_path))
+    replacements: dict[str, str] = {}
+    content, answer_markdown, parsed_img_paths = host.promote_question_temp_assets(content, answer_markdown, parsed_img_paths, promotion_log=promotion_log, path_map=replacements)
+    if path_map is not None:
+        path_map.update(replacements)
+    content_tikz_assets = host.rewrite_structured_asset_paths(content_tikz_assets, replacements)
+    answer_tikz_assets = host.rewrite_structured_asset_paths(answer_tikz_assets, replacements)
+    tikz_reference_image_path = replacements.get(tikz_reference_image_path, tikz_reference_image_path)
+    parsed_img_paths = host.normalize_upload_asset_references(parsed_img_paths, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL)
+    parsed_answer_tikz_assets = host.normalize_answer_tikz_assets(answer_tikz_assets, allowed_image_paths=parsed_img_paths, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL)
+    if content_tikz_assets is None:
+        parsed_content_tikz_assets: list[dict[str, str]] = []
+        parsed_tikz_code = str(tikz_code or '').strip()
+        parsed_tikz_reference_image_path = host.normalize_optional_upload_asset_reference(tikz_reference_image_path, allowed_image_paths=parsed_img_paths, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL)
+    else:
+        parsed_content_tikz_assets = host.normalize_content_tikz_assets(content_tikz_assets, allowed_image_paths=parsed_img_paths, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL)
+        first_content_asset = parsed_content_tikz_assets[0] if parsed_content_tikz_assets else {}
+        parsed_tikz_code = str(first_content_asset.get('tikz_code') or '')
+        parsed_tikz_reference_image_path = str(first_content_asset.get('reference_image_path') or '')
+    return (content, answer_markdown, parsed_img_paths, parsed_tikz_code, parsed_tikz_reference_image_path, parsed_content_tikz_assets, parsed_answer_tikz_assets)
+
+
+def build_prepared_question_fingerprint(host, *, content: 'str', answer_markdown: 'str', question_type: 'str', image_paths: 'list[str]', content_tikz_assets: 'list[dict[str, str]]', answer_tikz_assets: 'list[dict[str, str]]', tikz_code: 'str', tikz_reference_image_path: 'str', review: 'str'=None):
+    hidden_references = {str(tikz_reference_image_path or '').strip()}
+    for asset in [*content_tikz_assets, *answer_tikz_assets]:
+        if isinstance(asset, dict):
+            hidden_references.add(str(asset.get('reference_image_path') or '').strip())
+    hidden_references.discard('')
+    registered_visible_paths = [path for path in image_paths if path not in hidden_references]
+    visible_paths = host.select_visible_question_images(content, answer_markdown, registered_visible_paths, content_tikz_assets, review=review)
+    return host.build_question_fingerprint(host.QuestionDuplicateInput(content=content, answer_markdown=answer_markdown, question_type=question_type, visible_image_signatures=host.build_visible_image_signatures(visible_paths, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL), tikz_signatures=host.build_tikz_signatures(content_tikz_assets, tikz_code), answer_asset_signatures=host.build_visible_image_signatures(host.select_answer_images(answer_markdown, image_paths, answer_tikz_assets), uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL) + host.build_tikz_signatures(answer_tikz_assets)))
+
+
+def duplicate_review_required_response(host, db: 'host.Session', *, fingerprint, question_ids: 'list[int]', message: 'str', code: 'str'=None):
+    questions = db.query(host.Question).filter(host.Question.id.in_(question_ids)).all()
+    seq_map = host.get_seq_mapping(db, question_ids)
+    return host.JSONResponse(status_code=409, content={'status': 'error', 'code': code, 'message': message, 'snapshot_hash': fingerprint.content_revision_hash, 'candidates': [{'id': question.id, 'seq_num': seq_map.get(question.id), 'content': str(question.content or '')[:500], 'content_truncated': len(str(question.content or '')) > 500, 'source': question.source or '', 'question_type': question.question_type or '', 'image_paths': host._prompt_visible_image_paths(question)[:4]} for question in questions]})

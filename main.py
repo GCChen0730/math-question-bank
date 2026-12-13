@@ -72,6 +72,7 @@ from mathbank.database import (
 )
 from mathbank.sub_knowledge import detect_curriculum_version, normalize_sub_knowledge
 from mathbank import document_pipeline, paper_selection_pipeline, question_write
+from mathbank import question_assets, question_duplicate_service
 from mathbank.fillin import normalize_fillin_macro  # noqa: F401  (兼容内部工具与 host.* 晚绑定)
 def extract_title_from_latex(*args, **kwargs):
     # 兼容层：main 命名空间仍是测试 monkeypatch 的集成面；
@@ -971,8 +972,7 @@ MAX_PDF_TASK_PAGES = LIMITS.pdf_pages
 PDF_SPLIT_RETRY_MAX_BYTES = 4 * 1024 * 1024
 
 def get_seq_mapping(db: Session, question_ids=None):
-    from mathbank.question_ordering import sequence_mapping
-    return sequence_mapping(db, question_ids)
+    return question_write.get_seq_mapping(sys.modules[__name__], db, question_ids)
 
 # ----------------- Static Files & Index -----------------
 
@@ -2901,253 +2901,21 @@ def list_questions(
     finally:
         read_snapshot.close()
 
-def _duplicate_payload_list(value, *, field_name: str, max_items: int = 50):
-    if value is None:
-        return []
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"{field_name} 格式无效") from exc
-    if not isinstance(value, list):
-        raise ValueError(f"{field_name} 必须是数组")
-    if len(value) > max_items:
-        raise ValueError(f"{field_name} 数量超过 {max_items} 项")
-    return value
+def _duplicate_payload_list(value, *, field_name: str, max_items: int=50):
+    return question_duplicate_service._duplicate_payload_list(sys.modules[__name__], value, field_name=field_name, max_items=max_items)
 
 
 def _duplicate_input_from_payload(item: dict) -> QuestionDuplicateInput:
-    content = normalize_fillin_macro(str(item.get("content") or ""))
-    if not content.strip():
-        raise ValueError("题干内容不能为空")
-    if len(content) > 200_000:
-        raise ValueError("单题题干过长")
-    answer_markdown = str(item.get("answer_markdown") or "")
-    if len(answer_markdown) > 500_000:
-        raise ValueError("单题解析过长")
-    image_paths = [
-        str(path or "").strip()
-        for path in _duplicate_payload_list(
-            item.get("image_paths"), field_name="image_paths"
-        )
-        if str(path or "").strip()
-    ]
-    content_assets = _duplicate_payload_list(
-        item.get("content_tikz_assets"),
-        field_name="content_tikz_assets",
-    )
-    answer_assets = _duplicate_payload_list(
-        item.get("answer_tikz_assets"),
-        field_name="answer_tikz_assets",
-    )
-    legacy_reference = str(item.get("tikz_reference_image_path") or "").strip()
-    hidden_references = {legacy_reference}
-    for asset in [*content_assets, *answer_assets]:
-        if isinstance(asset, dict):
-            hidden_references.add(str(asset.get("reference_image_path") or "").strip())
-    hidden_references.discard("")
-    evidence_image_paths = [
-        path for path in image_paths if path not in hidden_references
-    ]
-    visible_paths = select_visible_question_images(
-        content,
-        answer_markdown,
-        evidence_image_paths,
-        content_assets,
-        review=str(item.get("review") or ""),
-    )
-    return QuestionDuplicateInput(
-        content=content,
-        answer_markdown=answer_markdown,
-        question_type=str(item.get("question_type") or ""),
-        visible_image_signatures=build_visible_image_signatures(
-            visible_paths,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-        ),
-        tikz_signatures=build_tikz_signatures(
-            content_assets,
-            str(item.get("tikz_code") or ""),
-        ),
-        answer_asset_signatures=(
-            build_visible_image_signatures(
-                select_answer_images(
-                    answer_markdown,
-                    evidence_image_paths,
-                    answer_assets,
-                ),
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            )
-            + build_tikz_signatures(answer_assets)
-        ),
-    )
+    return question_duplicate_service._duplicate_input_from_payload(sys.modules[__name__], item)
 
 
 def _prompt_visible_image_paths(question: Question) -> list[str]:
-    return select_visible_question_images(
-        question.content or "",
-        question.answer_markdown or "",
-        question.display_image_paths,
-        question.content_tikz_assets,
-        review=question.review or "",
-    )
+    return question_duplicate_service._prompt_visible_image_paths(sys.modules[__name__], question)
 
 
 @app.post("/api/questions/check-duplicates")
-def check_question_duplicates(payload: dict, db: Session = Depends(get_db)):
-    """Check only when a teacher initiates a save/import; never during parsing."""
-
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="查重请求格式无效")
-    items = payload.get("items")
-    if not isinstance(items, list) or not items:
-        raise HTTPException(status_code=400, detail="items 必须是非空题目数组")
-    if len(items) > 500:
-        raise HTTPException(status_code=400, detail="单次最多查重 500 道题")
-    max_candidates = max(1, min(int(payload.get("max_candidates") or 5), 10))
-
-    try:
-        prepared = []
-        total_content_size = 0
-        for index, raw_item in enumerate(items):
-            if not isinstance(raw_item, dict):
-                raise ValueError(f"第 {index + 1} 道题格式无效")
-            duplicate_input = _duplicate_input_from_payload(raw_item)
-            total_content_size += len(duplicate_input.content) + len(
-                duplicate_input.answer_markdown
-            )
-            if total_content_size > 5_000_000:
-                raise ValueError("本次查重内容总量过大")
-            exclude_id = raw_item.get("exclude_id")
-            if exclude_id not in (None, ""):
-                exclude_id = int(exclude_id)
-                if exclude_id <= 0:
-                    raise ValueError("exclude_id 必须是正整数")
-            else:
-                exclude_id = None
-            client_key = str(raw_item.get("client_key") or index)
-            if len(client_key) > 128:
-                raise ValueError("client_key 过长")
-            prepared.append(
-                {
-                    "client_key": client_key,
-                    "exclude_id": exclude_id,
-                    "input": duplicate_input,
-                    "fingerprint": build_question_fingerprint(duplicate_input),
-                }
-            )
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    try:
-        fingerprints = [item["fingerprint"] for item in prepared]
-        batch_matches, batch_diagnostics = batch_local_matches(fingerprints)
-        candidate_cache = {}
-        raw_results = []
-        all_candidate_ids = set()
-        truncated_recall_band_count = 0
-        for index, item in enumerate(prepared):
-            recall_diagnostics = {}
-            candidates = find_indexed_candidates(
-                db,
-                item["fingerprint"],
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-                exclude_id=item["exclude_id"],
-                limit=max_candidates,
-                fingerprint_cache=candidate_cache,
-                diagnostics=recall_diagnostics,
-            )
-            truncated_recall_band_count += int(
-                recall_diagnostics.get("truncated_band_count") or 0
-            )
-            all_candidate_ids.update(candidate.question.id for candidate in candidates)
-            raw_results.append((index, item, candidates))
-        seq_map = get_seq_mapping(db, all_candidate_ids)
-        rank = {"exact": 3, "probable": 2, "possible_variant": 1, "none": 0}
-        response_items = []
-        for index, item, candidates in raw_results:
-            candidate_payloads = []
-            levels = []
-            needs_visual_review = False
-            for candidate in candidates:
-                comparison = candidate.comparison.to_dict()
-                levels.append(comparison["level"])
-                needs_visual_review = (
-                    needs_visual_review or comparison["needs_visual_review"]
-                )
-                question = candidate.question
-                content_preview = str(question.content or "")[:500]
-                candidate_images = _prompt_visible_image_paths(question)
-                candidate_payloads.append(
-                    {
-                        "id": question.id,
-                        "seq_num": seq_map.get(question.id),
-                        "content": content_preview,
-                        "content_truncated": len(str(question.content or "")) > 500,
-                        "source": question.source or "",
-                        "question_type": question.question_type or "",
-                        "has_answer": bool((question.answer_markdown or "").strip()),
-                        "image_paths": candidate_images[:4],
-                        "image_count": len(candidate_images),
-                        "snapshot_hash": candidate.fingerprint.content_revision_hash,
-                        **comparison,
-                    }
-                )
-            local_payloads = []
-            for local_match in batch_matches.get(index, []):
-                other_index = int(local_match["other_index"])
-                local_payload = {
-                    **local_match,
-                    "other_client_key": prepared[other_index]["client_key"],
-                }
-                local_payloads.append(local_payload)
-                levels.append(str(local_match["level"]))
-                needs_visual_review = (
-                    needs_visual_review
-                    or bool(local_match.get("needs_visual_review"))
-                )
-            level = max(levels, key=lambda value: rank.get(value, 0)) if levels else "none"
-            response_items.append(
-                {
-                    "client_key": item["client_key"],
-                    "snapshot_hash": item["fingerprint"].content_revision_hash,
-                    "level": level,
-                    "candidates": candidate_payloads,
-                    "batch_matches": local_payloads,
-                    "needs_visual_review": needs_visual_review,
-                }
-            )
-        status = duplicate_index_status(db)
-        if truncated_recall_band_count:
-            status = {
-                **status,
-                "ready": False,
-                "warning": (
-                    "近似候选分桶过宽，已为保持速度停止扩展；"
-                    "本次结果可能不完整。"
-                ),
-            }
-        if not batch_diagnostics.get("index_complete", True):
-            status = {
-                **status,
-                "ready": False,
-                "warning": "批内近似候选过多，结果可能不完整",
-            }
-        return {
-            "status": "success",
-            "index": status,
-            "batch_diagnostics": batch_diagnostics,
-            "items": response_items,
-        }
-    except Exception as exc:
-        db.rollback()
-        print(
-            "[Duplicate Check] Failed "
-            f"(type={type(exc).__name__}); saving remains available."
-        )
-        raise HTTPException(status_code=503, detail="查重暂不可用，可选择继续保存") from exc
+def check_question_duplicates(payload: dict, db: Session=Depends(get_db)):
+    return question_duplicate_service.check_question_duplicates(sys.modules[__name__], payload, db)
 
 
 @app.get("/api/questions/association-candidates")
@@ -3186,217 +2954,20 @@ def get_question(question_id: int, db: Session = Depends(get_db)):
 
 
 
-def committed_question_response(
-    db: Session,
-    db_question: Question,
-    question_id: int,
-    *,
-    operation: str,
-) -> dict:
-    """Serialize a committed write without ever misreporting it as failed."""
-
-    try:
-        db.refresh(db_question)
-        seq_map = get_seq_mapping(db, [question_id])
-        question = db_question.to_dict(get_active_version_code())
-        question["question_references"] = reference_payloads(db, [db_question]).get(question_id, [])
-        question["version_code"] = get_active_version_code()
-        question["active_version_code"] = get_active_version_code()
-        question["seq_num"] = seq_map.get(question_id)
-        return {"status": "success", "question": question}
-    except Exception as exc:
-        # The durable transaction is already complete.  End any failed read
-        # transaction and return enough identity for the client to continue;
-        # a later list/detail refresh can obtain the full representation.
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        print(
-            f"[Question Write] Post-commit {operation} response degraded "
-            f"(type={type(exc).__name__})."
-        )
-        return {"status": "success", "question": {"id": question_id}}
+def committed_question_response(db: Session, db_question: Question, question_id: int, *, operation: str) -> dict:
+    return question_write.committed_question_response(sys.modules[__name__], db, db_question, question_id, operation=operation)
 
 
-def prepare_question_assets(
-    content: str,
-    answer_markdown: str,
-    image_paths: str,
-    content_tikz_assets: Optional[str],
-    tikz_reference_image_path: str,
-    answer_tikz_assets: str,
-    tikz_code: str = "",
-    *,
-    review: str = "",
-    promotion_log: list[tuple[Path, Path]],
-    path_map: dict[str, str] | None = None,
-) -> tuple[
-    str,
-    str,
-    list[str],
-    str,
-    str,
-    list[dict[str, str]],
-    list[dict[str, str]],
-]:
-    """Promote and validate all visible and AI-only assets in one policy path."""
-
-    parsed_img_paths = json.loads(image_paths) if image_paths else []
-    if not isinstance(parsed_img_paths, list):
-        raise AssetSecurityError("image_paths 必须是插图路径数组。")
-    parsed_img_paths.extend(embedded_question_assets(review))
-    parsed_img_paths.extend(structured_question_assets(
-        content_tikz_assets, answer_tikz_assets,
-        legacy_reference=tikz_reference_image_path,
-    ))
-    replacements: dict[str, str] = {}
-    content, answer_markdown, parsed_img_paths = promote_question_temp_assets(
-        content,
-        answer_markdown,
-        parsed_img_paths,
-        promotion_log=promotion_log,
-        path_map=replacements,
-    )
-    if path_map is not None:
-        path_map.update(replacements)
-    content_tikz_assets = rewrite_structured_asset_paths(content_tikz_assets, replacements)
-    answer_tikz_assets = rewrite_structured_asset_paths(answer_tikz_assets, replacements)
-    tikz_reference_image_path = replacements.get(tikz_reference_image_path, tikz_reference_image_path)
-    parsed_img_paths = normalize_upload_asset_references(
-        parsed_img_paths,
-        uploads_dir=UPLOAD_DIR,
-        url_prefix=UPLOAD_DIR_REL,
-    )
-    parsed_answer_tikz_assets = normalize_answer_tikz_assets(
-        answer_tikz_assets,
-        allowed_image_paths=parsed_img_paths,
-        uploads_dir=UPLOAD_DIR,
-        url_prefix=UPLOAD_DIR_REL,
-    )
-    if content_tikz_assets is None:
-        # Compatibility for clients and existing drafts created before v5.
-        parsed_content_tikz_assets: list[dict[str, str]] = []
-        parsed_tikz_code = str(tikz_code or "").strip()
-        parsed_tikz_reference_image_path = normalize_optional_upload_asset_reference(
-            tikz_reference_image_path,
-            allowed_image_paths=parsed_img_paths,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-        )
-    else:
-        parsed_content_tikz_assets = normalize_content_tikz_assets(
-            content_tikz_assets,
-            allowed_image_paths=parsed_img_paths,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-        )
-        first_content_asset = (
-            parsed_content_tikz_assets[0] if parsed_content_tikz_assets else {}
-        )
-        parsed_tikz_code = str(first_content_asset.get("tikz_code") or "")
-        parsed_tikz_reference_image_path = str(
-            first_content_asset.get("reference_image_path") or ""
-        )
-    return (
-        content,
-        answer_markdown,
-        parsed_img_paths,
-        parsed_tikz_code,
-        parsed_tikz_reference_image_path,
-        parsed_content_tikz_assets,
-        parsed_answer_tikz_assets,
-    )
+def prepare_question_assets(content: str, answer_markdown: str, image_paths: str, content_tikz_assets: Optional[str], tikz_reference_image_path: str, answer_tikz_assets: str, tikz_code: str='', *, review: str='', promotion_log: list[tuple[Path, Path]], path_map: dict[str, str] | None=None) -> tuple[str, str, list[str], str, str, list[dict[str, str]], list[dict[str, str]]]:
+    return question_write.prepare_question_assets(sys.modules[__name__], content, answer_markdown, image_paths, content_tikz_assets, tikz_reference_image_path, answer_tikz_assets, tikz_code, review=review, promotion_log=promotion_log, path_map=path_map)
 
 
-def build_prepared_question_fingerprint(
-    *,
-    content: str,
-    answer_markdown: str,
-    question_type: str,
-    image_paths: list[str],
-    content_tikz_assets: list[dict[str, str]],
-    answer_tikz_assets: list[dict[str, str]],
-    tikz_code: str,
-    tikz_reference_image_path: str,
-    review: str = "",
-):
-    hidden_references = {str(tikz_reference_image_path or "").strip()}
-    for asset in [*content_tikz_assets, *answer_tikz_assets]:
-        if isinstance(asset, dict):
-            hidden_references.add(str(asset.get("reference_image_path") or "").strip())
-    hidden_references.discard("")
-    registered_visible_paths = [
-        path for path in image_paths if path not in hidden_references
-    ]
-    visible_paths = select_visible_question_images(
-        content,
-        answer_markdown,
-        registered_visible_paths,
-        content_tikz_assets,
-        review=review,
-    )
-    return build_question_fingerprint(
-        QuestionDuplicateInput(
-            content=content,
-            answer_markdown=answer_markdown,
-            question_type=question_type,
-            visible_image_signatures=build_visible_image_signatures(
-                visible_paths,
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            ),
-            tikz_signatures=build_tikz_signatures(
-                content_tikz_assets,
-                tikz_code,
-            ),
-            answer_asset_signatures=(
-                build_visible_image_signatures(
-                    select_answer_images(
-                        answer_markdown,
-                        image_paths,
-                        answer_tikz_assets,
-                    ),
-                    uploads_dir=UPLOAD_DIR,
-                    url_prefix=UPLOAD_DIR_REL,
-                )
-                + build_tikz_signatures(answer_tikz_assets)
-            ),
-        )
-    )
+def build_prepared_question_fingerprint(*, content: str, answer_markdown: str, question_type: str, image_paths: list[str], content_tikz_assets: list[dict[str, str]], answer_tikz_assets: list[dict[str, str]], tikz_code: str, tikz_reference_image_path: str, review: str=''):
+    return question_write.build_prepared_question_fingerprint(sys.modules[__name__], content=content, answer_markdown=answer_markdown, question_type=question_type, image_paths=image_paths, content_tikz_assets=content_tikz_assets, answer_tikz_assets=answer_tikz_assets, tikz_code=tikz_code, tikz_reference_image_path=tikz_reference_image_path, review=review)
 
 
-def duplicate_review_required_response(
-    db: Session,
-    *,
-    fingerprint,
-    question_ids: list[int],
-    message: str,
-    code: str = "duplicate_review_required",
-):
-    questions = db.query(Question).filter(Question.id.in_(question_ids)).all()
-    seq_map = get_seq_mapping(db, question_ids)
-    return JSONResponse(
-        status_code=409,
-        content={
-            "status": "error",
-            "code": code,
-            "message": message,
-            "snapshot_hash": fingerprint.content_revision_hash,
-            "candidates": [
-                {
-                    "id": question.id,
-                    "seq_num": seq_map.get(question.id),
-                    "content": str(question.content or "")[:500],
-                    "content_truncated": len(str(question.content or "")) > 500,
-                    "source": question.source or "",
-                    "question_type": question.question_type or "",
-                    "image_paths": _prompt_visible_image_paths(question)[:4],
-                }
-                for question in questions
-            ],
-        },
-    )
+def duplicate_review_required_response(db: Session, *, fingerprint, question_ids: list[int], message: str, code: str='duplicate_review_required'):
+    return question_write.duplicate_review_required_response(sys.modules[__name__], db, fingerprint=fingerprint, question_ids=question_ids, message=message, code=code)
 
 
 @app.post("/api/questions")
@@ -4400,210 +3971,21 @@ def shutdown_server(
 
 @serialize_asset_lifecycle
 def rollback_question_asset_promotions(promotions: list[tuple[Path, Path]]) -> None:
-    """Best-effort compensation when a DB transaction rejects promoted files."""
-
-    for source, destination in reversed(promotions):
-        try:
-            # Only newly created copies are logged. Reused permanent files
-            # can belong to another committed question and are never removed.
-            if destination.is_file() and source.is_file():
-                destination.unlink()
-        except OSError as exc:
-            print(f"[Storage Rollback] Failed to restore a promoted asset: {type(exc).__name__}")
+    return question_assets.rollback_question_asset_promotions(sys.modules[__name__], promotions)
 
 
 def _referenced_question_assets(db: Session) -> set[Path]:
-    """Resolve every stored question image reference with one database query."""
-
-    resolved_references: set[Path] = set()
-    rows = db.query(
-        Question._image_paths,
-        Question.content,
-        Question.answer_markdown,
-        Question.review,
-        Question._content_tikz_assets,
-        Question._answer_tikz_assets,
-        Question.tikz_reference_image_path,
-    ).yield_per(250)
-    for raw_paths, content, answer_markdown, review, content_assets, answer_assets, legacy_reference in rows:
-        references = []
-        try:
-            parsed = json.loads(raw_paths or "[]")
-            if not isinstance(parsed, list):
-                raise ValueError("题目图片清单不是数组，已停止清理")
-            references.extend(parsed)
-            references.extend(structured_question_assets(
-                content_assets, answer_assets, legacy_reference=legacy_reference,
-            ))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("题目图片记录损坏，已停止清理") from exc
-        references.extend(embedded_question_assets(content, answer_markdown, review))
-        references.extend(
-            re.findall(
-                r'/static/(?:uploads|test_uploads)/[a-zA-Z0-9_./-]+',
-                f"{content or ''}\n{answer_markdown or ''}",
-            )
-        )
-        for reference in references:
-            try:
-                resolved = resolve_upload_asset(
-                    reference,
-                    uploads_dir=UPLOAD_DIR,
-                    url_prefix=UPLOAD_DIR_REL,
-                    require_file=False,
-                )
-            except AssetSecurityError:
-                continue
-            resolved_references.add(resolved)
-    return resolved_references
+    return question_assets._referenced_question_assets(sys.modules[__name__], db)
 
 
 @serialize_asset_lifecycle
 def delete_unreferenced_question_assets(db: Session, references) -> int:
-    """Retain committed-away images recoverably after checking every reference."""
-
-    candidates: set[Path] = set()
-    for reference in set(references or []):
-        try:
-            candidates.add(
-                resolve_upload_asset(
-                    reference,
-                    uploads_dir=UPLOAD_DIR,
-                    url_prefix=UPLOAD_DIR_REL,
-                    require_file=False,
-                )
-            )
-        except AssetSecurityError:
-            print("[Storage Cleanup] Skipped an invalid legacy image path.")
-
-    if not candidates:
-        return 0
-    referenced = _referenced_question_assets(db)
-    removed = 0
-    for candidate in candidates:
-        try:
-            if candidate not in referenced:
-                relative = candidate.relative_to(Path(UPLOAD_DIR).resolve()).as_posix()
-                removed += int(quarantine_asset(
-                    f"/{UPLOAD_DIR_REL}/{relative}", uploads_dir=UPLOAD_DIR,
-                    url_prefix=UPLOAD_DIR_REL, reason="question-reference-removed",
-                ))
-        except (OSError, AssetLifecycleError):
-            print("[Storage Cleanup] Skipped an unavailable legacy image path.")
-    return removed
+    return question_assets.delete_unreferenced_question_assets(sys.modules[__name__], db, references)
 
 
 @serialize_asset_lifecycle
-def promote_question_temp_assets(
-    content: str,
-    answer_markdown: str,
-    image_paths_list: list,
-    *,
-    promotion_log: list[tuple[Path, Path]] | None = None,
-    path_map: dict[str, str] | None = None,
-) -> tuple:
-    """Copy temporary images durably, preserving drafts and shared import cards."""
-    import shutil
-
-    if not isinstance(image_paths_list, list):
-        raise AssetSecurityError("image_paths 必须是插图路径数组。")
-
-    embedded_paths = embedded_question_assets(content, answer_markdown)
-    all_references = [value for value in image_paths_list if value] + embedded_paths
-
-    # Validate the complete set before moving anything.  A bad second path must
-    # not leave the first path half-promoted.
-    canonical_by_input: dict[str, str] = {}
-    resolved_by_canonical: dict[str, Path] = {}
-    for reference in all_references:
-        canonical = normalize_upload_asset_reference(
-            reference,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-        )
-        canonical_by_input[reference] = canonical
-        resolved_by_canonical.setdefault(
-            canonical,
-            resolve_upload_asset(
-                canonical,
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            ),
-        )
-
-    upload_root = Path(UPLOAD_DIR).resolve()
-    temp_root = Path(TMP_UPLOAD_DIR).resolve()
-    promoted_by_canonical: dict[str, str] = {}
-    for canonical, source in resolved_by_canonical.items():
-        if source.parent == temp_root:
-            destination_url = f"/{UPLOAD_DIR_REL}/{source.name}"
-            destination = resolve_upload_asset(
-                destination_url,
-                uploads_dir=upload_root,
-                url_prefix=UPLOAD_DIR_REL,
-                require_file=False,
-            )
-            # A previous card may already have copied this same shared image.
-            # Reuse only byte-identical content and never overwrite a collision.
-            from mathbank.asset_lifecycle import restore_asset
-            restore_asset(destination, uploads_dir=upload_root)
-            if destination.exists():
-                with source.open("rb") as original, destination.open("rb") as existing:
-                    while True:
-                        left, right = original.read(1024 * 1024), existing.read(1024 * 1024)
-                        if left != right:
-                            raise AssetSecurityError("目标插图文件已存在且内容不同，已停止覆盖。")
-                        if not left:
-                            break
-            else:
-                # Exclusive creation plus the lifecycle lock makes rollback
-                # ownership unambiguous even under concurrent batch imports.
-                output = destination.open("xb")
-                try:
-                    with output, source.open("rb") as original:
-                        shutil.copyfileobj(original, output)
-                        output.flush()
-                        os.fsync(output.fileno())
-                except Exception:
-                    destination.unlink(missing_ok=True)
-                    raise
-                if promotion_log is not None:
-                    promotion_log.append((source, destination))
-            promoted_by_canonical[canonical] = normalize_upload_asset_reference(
-                destination_url,
-                uploads_dir=upload_root,
-                url_prefix=UPLOAD_DIR_REL,
-            )
-        elif source.is_relative_to(upload_root):
-            promoted_by_canonical[canonical] = canonical
-        else:  # Defensive; resolve_upload_asset should already make this impossible.
-            raise AssetSecurityError("临时插图越出了上传目录。")
-
-    replacements: dict[str, str] = {}
-    for original, canonical in canonical_by_input.items():
-        promoted = promoted_by_canonical[canonical]
-        replacements[original] = promoted
-        replacements[canonical] = promoted
-
-    new_content = rewrite_question_asset_paths(content, replacements)
-    new_answer = rewrite_question_asset_paths(answer_markdown, replacements)
-    if path_map is not None:
-        path_map.update({old: new for old, new in replacements.items() if old != new})
-
-    updated_paths: list[str] = []
-    for original in image_paths_list:
-        if not original:
-            continue
-        promoted = promoted_by_canonical[canonical_by_input[original]]
-        if promoted not in updated_paths:
-            updated_paths.append(promoted)
-
-    for embedded in embedded_paths:
-        promoted = promoted_by_canonical[canonical_by_input[embedded]]
-        if promoted not in updated_paths:
-            updated_paths.append(promoted)
-
-    return new_content, new_answer, updated_paths
+def promote_question_temp_assets(content: str, answer_markdown: str, image_paths_list: list, *, promotion_log: list[tuple[Path, Path]] | None=None, path_map: dict[str, str] | None=None) -> tuple:
+    return question_assets.promote_question_temp_assets(sys.modules[__name__], content, answer_markdown, image_paths_list, promotion_log=promotion_log, path_map=path_map)
 
 
 @app.post("/api/ai/manual-crop-pdf")
