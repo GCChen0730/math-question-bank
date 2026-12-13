@@ -213,7 +213,12 @@ def test_real_confirmed_port_start_memory_reuse_and_cooperative_shutdown(
             assert opened == [f"http://127.0.0.1:{port}"] * 3
             assert _json_request(port, "/api/version") == first
             starts = [json.loads(line) for line in (state / "synthetic-starts.jsonl").read_text().splitlines()]
-            assert starts == [{"pid": child.pid, "instance": first["server_instance_id"]}]
+            # A Windows venv python.exe may be a launcher process, so the app's
+            # own reported pid can differ from Popen.pid. The start receipt and
+            # instance identity, not the wrapper pid, prove exactly one service.
+            assert len(starts) == 1
+            assert starts[0]["instance"] == first["server_instance_id"]
+            assert type(starts[0]["pid"]) is int and starts[0]["pid"] > 0
             assert _json_request(occupied, "/api/version")["still_running"] is True
 
             stopping = _json_request(port, "/synthetic/shutdown", shutdown=True)

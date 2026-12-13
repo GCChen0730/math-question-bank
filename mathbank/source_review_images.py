@@ -195,7 +195,11 @@ def _references(value: str, identifier: str, field: str) -> list[dict]:
 
 
 def _stat_key(status) -> tuple:
-    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
+    # Windows exposes different ctime values through path stat and fstat (and
+    # may refresh them asynchronously after close), so it cannot prove file
+    # identity there. Content changes still move size/mtime/inode.
+    ctime = 0 if os.name == "nt" else status.st_ctime_ns
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, ctime
 
 
 def _read_image(reference: str, allowed: set[str], uploads_dir, test_uploads_dir) -> tuple[dict, bytes]:

@@ -78,7 +78,10 @@ def _safe_directory(directory: Path, *, create: bool = False) -> None:
 
 
 def _stat_key(value) -> tuple:
-    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+    # Windows path stat and fstat expose different ctime values; keep ctime only
+    # where both APIs share POSIX change-time semantics.
+    ctime = 0 if os.name == "nt" else value.st_ctime_ns
+    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, ctime
 
 
 @dataclass(frozen=True)

@@ -96,6 +96,8 @@ class TaskManager:
             self._cleanup_locked(now)
             if task_id in self._records:
                 raise ValueError(f"任务已存在: {task_id}")
+            # A recycled task ID must not inherit a finished task's ledger.
+            call_ledger.release_task(task_id)
             self._make_record_capacity_locked()
             state = {
                 "status": "queued",

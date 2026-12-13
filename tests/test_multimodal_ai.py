@@ -528,6 +528,7 @@ def test_pdf_ocr_uses_claude_provider_when_selected():
     provider_env = {
         "OCR_PREFER_ENGINE": "zhongzhan_claude",
         "ZHONGZHAN_CLAUDE_API_KEY": "claude-key",
+        "ZHONGZHAN_CLAUDE_BASE_URL": "https://relay.invalid/v1",
         "ZHONGZHAN_CLAUDE_OCR_MODEL": "claude-vision",
         "SILICONFLOW_API_KEY": "",
         "ALI_BAILIAN_API_KEY": "",

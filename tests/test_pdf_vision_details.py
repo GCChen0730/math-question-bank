@@ -251,6 +251,8 @@ def test_same_size_inplace_change_with_restored_mtime_is_kept_not_published(tmp_
 
 @pytest.mark.parametrize("replacement", ["different_size", "same_size_all_stat_reused", "same_bytes_new_ctime"])
 def test_rollback_inode_reuse_is_deterministic_and_cannot_claim_replacement(tmp_path, monkeypatch, replacement):
+    if replacement == "same_bytes_new_ctime" and os.name == "nt":
+        pytest.skip("Windows path/fstat ctime is not a stable replacement signal")
     path = tmp_path.resolve() / "owned.png"
     original = b"original PNG bytes"
     path.write_bytes(original)

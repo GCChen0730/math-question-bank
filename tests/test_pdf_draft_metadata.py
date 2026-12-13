@@ -26,6 +26,9 @@ STREAM = resolve_text_provider("SILICONFLOW/Qwen/Qwen3.8-27B", {"SILICONFLOW_API
 def offline(monkeypatch):
     monkeypatch.setattr(requests.sessions.Session, "request", lambda *_a, **_kw: pytest.fail("No live model request"))
     monkeypatch.setattr("mathbank.pdf_vision_request.PDF_VISION_RETRY_DELAY_SECONDS", 0)
+    # This module tests request budgets and cache boundaries, not global
+    # catalogue contents. Keep a prior test's database rows out of the budget.
+    monkeypatch.setattr("mathbank.pdf_draft_metadata.load_ai_knowledge_catalog", lambda: [])
 
 
 def plan(count=2):

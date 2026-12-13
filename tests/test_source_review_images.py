@@ -466,3 +466,13 @@ def test_repeated_bindings_consume_label_budget_even_without_extra_pixels(assets
     result = prepare(assets, [item(content=f"![图]({url}) " * 10)], [url])
     assert not result["per_item"]["q1"]["complete"] and not result["messages"]
     assert evidence._REASONS["item_resources"] in result["per_item"]["q1"]["reasons"]
+
+def test_windows_path_and_descriptor_stat_keys_ignore_unstable_ctime(tmp_path):
+    import os
+
+    if os.name != "nt":
+        pytest.skip("Windows path stat and fstat ctime semantics differ")
+    path = tmp_path / "identity.png"
+    path.write_bytes(b"stable-image-bytes")
+    with path.open("rb") as stream:
+        assert evidence._stat_key(path.stat()) == evidence._stat_key(os.fstat(stream.fileno()))
