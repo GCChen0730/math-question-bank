@@ -12,6 +12,11 @@ from mathbank.document_project_parse import run_project_legacy_parse
 from mathbank.task_manager import TaskCancelled
 
 
+pytestmark = pytest.mark.skip(
+    reason="协议已停用（阶段 2）：document_project_parse.run_project_legacy_parse 执行入口已封存；"
+    "只读/回放覆盖见 tests/test_pdf_protocol_retirement.py")
+
+
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     monkeypatch.setattr(requests.sessions.Session,'request',lambda *_a,**_kw:pytest.fail('No model API in cache regressions'))

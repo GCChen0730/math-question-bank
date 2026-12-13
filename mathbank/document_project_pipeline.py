@@ -1,4 +1,5 @@
 """Persist/reuse local PDF structure results without repeating transcription.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 Stage ``complete`` means that a whole validated result packet was received; its
 ``partial`` flag independently records unresolved question groups. Incomplete
@@ -140,6 +141,7 @@ def parse_project_pdf(
     Private write errors are reported in diagnostics and do not cause another
     paid transcription; corrupt cache reads fail locally before any POST.
     """
+    raise RuntimeError("protocol retired: document_project_pipeline.parse_project_pdf")
     if type(force) is not bool:
         raise DocumentProjectError("重新分析选项无效。")
     diagnostics = diagnostics if diagnostics is not None else {}

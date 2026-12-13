@@ -27,6 +27,15 @@ _spec.loader.exec_module(_fixtures)
 prepared, Response = _fixtures.prepared, _fixtures.Response
 CURRICULUM, PROVIDER = _fixtures.CURRICULUM, _fixtures.PROVIDER
 
+_READ_ONLY_TESTS = {"test_global_provider_gate_includes_nonstreaming_original_requests"}
+
+
+@pytest.fixture(autouse=True)
+def _retirement_skip(request):
+    if request.node.name not in _READ_ONLY_TESTS:
+        pytest.skip("协议已停用（阶段 2）：pdf_split_parallel.request_pdf_parallel_split 执行入口已封存；"
+                    "只读覆盖见 tests/test_pdf_protocol_retirement.py")
+
 
 def run(plan, post, **kwargs):
     diagnostics = kwargs.pop("diagnostics", {})

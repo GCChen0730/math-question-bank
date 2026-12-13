@@ -1,4 +1,5 @@
 """Build editable PDF cards from explicit first-pass fragment relationships.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 No whole-document question/answer regex, math masking or body generation is
 used. Unproved relationships stay separate; broken local math cannot consume a

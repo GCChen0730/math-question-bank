@@ -21,6 +21,18 @@ PROVIDER = SimpleNamespace(provider_code="offline", model_name="same-original-mo
 def no_network(monkeypatch):
     monkeypatch.setattr(requests.sessions.Session, "request", lambda *a, **kw: pytest.fail("No model HTTP permitted"))
 
+_READ_ONLY_TESTS = {
+    "test_explicit_census_ignores_administrative_notes_and_cross_page_continuation",
+    "test_numbers_in_code_math_choices_nested_tables_and_subquestions_are_not_heads",
+}
+
+
+@pytest.fixture(autouse=True)
+def _retirement_skip(request):
+    if request.node.name not in _READ_ONLY_TESTS:
+        pytest.skip("协议已停用（阶段 2）：pdf_full_context_split.request_full_context_pdf_split 执行入口已封存；"
+                    "只读覆盖见 tests/test_pdf_protocol_retirement.py")
+
 
 def source(n=19):
     preamble = "2026年模拟考试\n注意事项\n1. 填写姓名。\n2. 使用铅笔。\n3. 交回试卷。\n"

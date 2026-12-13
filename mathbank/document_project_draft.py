@@ -1,4 +1,5 @@
 """Persist first-pass PDF text as editable cards before optional metadata AI.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 The raw source and range receipts are immutable project stages. Downstream AI
 can annotate metadata; it never supplies the saved question or answer bodies.
@@ -29,6 +30,7 @@ def execute_pdf_local_draft(source, source_pages, layout_result, curriculum, *, 
         prepare_questions=lambda rows: rows, publish_draft=lambda _plan: None,
         check_cancelled=lambda: None, report_attempt=lambda _event: None,
         build_plan=None):
+    raise RuntimeError("protocol retired: document_project_draft.execute_pdf_local_draft")
     from .pdf_local_draft import prepare_pdf_local_draft
     from .pdf_draft_metadata import request_pdf_local_draft_metadata, PdfDraftMetadataCache
 

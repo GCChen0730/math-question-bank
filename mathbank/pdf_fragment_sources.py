@@ -1,4 +1,5 @@
 """Stable, exact-range PDF fragment sources and verified-only image slots.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 Raw page packets are never changed. This adapter derives one canonical page
 string from its blocks, replacing only a uniquely owned verified PNG slot.

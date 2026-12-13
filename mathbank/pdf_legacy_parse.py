@@ -1,4 +1,5 @@
 """The original PDF split algorithm, with optional outer-cache hooks.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 This module preserves the original metadata/hybrid/full-text routing and source
 checks. Cached responses are inputs to those same parsers, never source-block
@@ -95,6 +96,7 @@ def execute_legacy_pdf_parse(source_content, *, source_namespace, curriculum,
     parser. It excludes local source adoption and metadata-only hybrid routes;
     source reconciliation and original-answer protection still run afterward.
     """
+    raise RuntimeError("protocol retired: pdf_legacy_parse.execute_legacy_pdf_parse")
     check_cancelled()
     locked_source, math_locks = (lock_visible_math(source_content,source_namespace)
                                   if layout_result is not None else (source_content, []))

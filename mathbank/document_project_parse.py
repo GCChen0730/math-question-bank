@@ -1,4 +1,5 @@
 """Durable outer cache for the existing PDF splitting algorithm.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 The executor owns prompts, transport, retries, source checks and scheduling.
 This module never changes question text, metadata or source-review evidence.
@@ -256,6 +257,7 @@ def run_project_legacy_parse(
     It receives an independent copy and must return a bool. An exception or
     non-bool result stops locally, before invoking the executor or paid work.
     """
+    raise RuntimeError("protocol retired: document_project_parse.run_project_legacy_parse")
     if (not isinstance(source, str) or not isinstance(source_pages, list) or not isinstance(curriculum, dict)
             or not isinstance(source_document_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", source_document_sha256)
             or not callable(executor) or type(force) is not bool or type(resume_partial) is not bool

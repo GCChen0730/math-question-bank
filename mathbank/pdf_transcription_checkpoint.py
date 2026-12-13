@@ -1,4 +1,5 @@
 """Reissue first-pass integrity witnesses from server-owned sealed OCR caches.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 No caller-provided JSON or confidence flag is an authority. The original PDF,
 checkpoint, successful request records and original input images must still be
