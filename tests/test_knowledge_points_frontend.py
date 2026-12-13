@@ -3,11 +3,11 @@ from pathlib import Path
 import json
 import shutil
 import subprocess
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source, read_paper_source
 
 ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
-EDITOR = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+EDITOR = read_editor_source()
 
 
 def section(source, start, end):
@@ -250,7 +250,7 @@ def test_untrusted_names_are_written_as_dom_text():
 
 def test_save_and_draft_integration_keep_the_old_curriculum_and_tags_separate():
     importer = read_import_source()
-    paper = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+    paper = read_paper_source()
     assert "formData.append('knowledge_points', JSON.stringify(knowledgePoints))" in importer
     assert "KnowledgePointState.acknowledge(knowledgePointCapture, savedKnowledgePoints)" in importer
     assert "KnowledgePointState.signature(KnowledgePointState.snapshot())" in EDITOR

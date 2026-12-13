@@ -10,7 +10,7 @@ from mathbank.paths import (
     TEMPLATES_DIR,
 )
 from mathbank.prompts import build_ai_solve_prompts
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source
 
 
 STATIC_JS_DIR = PROJECT_ROOT / "static" / "js"
@@ -85,7 +85,7 @@ def test_solve_prompt_emits_single_latex_backslash_in_headings():
 
 def test_editor_identity_and_meta_preview_have_single_sources():
     api_source = (STATIC_JS_DIR / "api.js").read_text(encoding="utf-8")
-    editor_source = (STATIC_JS_DIR / "editor.js").read_text(encoding="utf-8")
+    editor_source = read_editor_source()
     import_source = read_import_source()
     combined_source = "\n".join((api_source, editor_source, import_source))
 

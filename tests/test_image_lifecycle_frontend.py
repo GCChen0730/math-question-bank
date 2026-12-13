@@ -6,12 +6,12 @@ import shutil
 import subprocess
 
 import pytest
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / 'static/js/api.js').read_text(encoding="utf-8")
-EDITOR = (ROOT / 'static/js/editor.js').read_text(encoding="utf-8")
+EDITOR = read_editor_source()
 IMPORT = read_import_source()
 
 

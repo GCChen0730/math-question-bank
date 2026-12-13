@@ -6,13 +6,16 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EDITOR = ROOT / "static/js/editor.js"
-EDITOR_SIDEBAR_AUTOCOMPLETE = ROOT / "static/js/editor-sidebar-autocomplete.js"
+EDITOR_FILES = [
+    ROOT / "static/js/editor.js",
+    ROOT / "static/js/editor-sidebar-autocomplete.js",
+    ROOT / "static/js/editor-02-drafts.js",
+    ROOT / "static/js/editor-03-sidebar.js",
+]
 
 
 def run_summary_script(assertions: str) -> None:
-    source = (EDITOR.read_text(encoding="utf-8") + "\n"
-              + EDITOR_SIDEBAR_AUTOCOMPLETE.read_text(encoding="utf-8"))
+    source = "\n".join(path.read_text(encoding="utf-8") for path in EDITOR_FILES)
     chip_start = source.index("function createQuestionFilterChip(")
     chip_end = source.index("function readQuestionSearchRows(", chip_start)
     start = source.index("        function renderBankFilterConditions(")

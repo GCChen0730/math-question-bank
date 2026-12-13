@@ -6,13 +6,13 @@ import subprocess
 import pytest
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import read_import_source
+from frontend_sources import read_import_source, read_paper_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
 API = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
 IMPORT = read_import_source()
-PAPER = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+PAPER = read_paper_source()
 
 
 def section(source, start, end):

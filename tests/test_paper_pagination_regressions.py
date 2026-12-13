@@ -7,10 +7,11 @@ These tests exercise the shipped JavaScript without adding a build dependency.
 from pathlib import Path
 import shutil
 import subprocess
+from frontend_sources import read_paper_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+SOURCE = read_paper_source()
 
 
 def _section(start, end):

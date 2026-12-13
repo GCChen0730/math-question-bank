@@ -4,10 +4,11 @@ import shutil
 import subprocess
 
 import pytest
+from frontend_sources import read_paper_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+SOURCE = read_paper_source()
 START = SOURCE.index("    // Reference metadata stays outside")
 END = SOURCE.index("    window.clearAiAnalysis =", START)
 AI_SOURCE = SOURCE[START:END]

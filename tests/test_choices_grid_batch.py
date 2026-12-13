@@ -5,6 +5,7 @@ import shutil
 import subprocess
 
 from test_math_preview_regressions import run_preview_script
+from frontend_sources import read_editor_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ assert.deepEqual(parsedFormulas(explicit), ['1', '2', '3', '4']);
 
 
 def test_choices_batch_shared_observer_and_coalesced_image_resize_callbacks():
-    source = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+    source = read_editor_source()
     start = source.index("        const choicesGridSizes = new WeakMap();")
     marker = "        window.adaptChoicesGridLayout = adaptChoicesGridLayout;"
     end = source.index(marker, start) + len(marker)

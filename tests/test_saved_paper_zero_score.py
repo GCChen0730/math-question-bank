@@ -4,6 +4,7 @@ import shutil
 import subprocess
 
 import pytest
+from frontend_sources import read_paper_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ def test_loading_saved_paper_preserves_zero_scores_through_cart_storage_reload()
     if not node:
         pytest.skip("Node.js is required for the saved-paper frontend regression")
 
-    source = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+    source = read_paper_source()
     storage_start = source.index("    function loadStateFromStorage()")
     storage_end = source.index("    function getQuestionFigAlign(q)", storage_start)
     load_start = source.index("    window.loadSavedPaper = async function (paperId)")

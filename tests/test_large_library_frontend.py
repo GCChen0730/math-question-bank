@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -150,7 +150,7 @@ function clean(id = 17) {
 
 def _picker_source():
     api = (ROOT / "static/js/api.js").read_text()
-    editor = (ROOT / "static/js/editor.js").read_text()
+    editor = read_editor_source()
     imports = read_import_source()
     return "\n".join([
         api[api.index("const EditorState ="):api.index("// Global variables")],

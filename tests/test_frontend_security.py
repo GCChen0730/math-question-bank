@@ -1,10 +1,10 @@
 from pathlib import Path
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import import_files
+from frontend_sources import import_files, read_paper_source
 import shutil
 import subprocess
-from frontend_sources import read_import_source
+from frontend_sources import paper_files, read_editor_source, read_import_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +33,9 @@ def test_cascade_loads_shared_safety_boundary_before_feature_modules():
 
 def test_untrusted_html_uses_dompurify_and_local_image_allowlist():
     api_source = _read(STATIC_JS_DIR / "api.js")
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = read_editor_source()
     import_source = read_import_source()
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     assert "window.MathBankSafe = MathBankSafe" in api_source
     assert "window.DOMPurify.sanitize" in api_source
@@ -760,7 +760,7 @@ if (!finishDocumentPoll(newIdentity)) throw new Error('current terminal callback
 
 def test_ai_import_values_cannot_break_out_of_attributes_or_textareas():
     import_source = read_import_source()
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = read_editor_source()
 
     assert 'value="${q.source || \'\'}"' not in import_source
     assert ">${q.content || ''}</textarea>" not in import_source
@@ -791,7 +791,7 @@ def test_fetch_token_is_limited_to_same_origin_api_writes_and_supports_request()
 
 def test_question_selection_and_save_are_transactional():
     import_source = read_import_source()
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = read_editor_source()
     select_start = import_source.index("function selectQuestion(item, options = {})")
     select_end = import_source.index("window.reloadCurrentQuestionSilently", select_start)
     select_source = import_source[select_start:select_end]
@@ -822,9 +822,11 @@ def test_question_selection_and_save_are_transactional():
     assert "window.isQuestionSaveInFlight" in import_source
     assert "window.isQuestionSaveInFlight && window.isQuestionSaveInFlight()" in editor_source
 
-    for name in ("api.js", "editor.js", "ocr.js", "paper.js"):
+    for name in ("api.js", "editor.js", "ocr.js"):
         assert "new Promise(async" not in _read(STATIC_JS_DIR / name)
     for path in import_files():
+        assert "new Promise(async" not in _read(path)
+    for path in paper_files():
         assert "new Promise(async" not in _read(path)
 
 
@@ -832,7 +834,7 @@ def test_request_snapshot_keeps_post_submit_edits_dirty_in_real_js():
     node = shutil.which("node")
     assert node, "Node.js is required for the frontend executable regression"
 
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = read_editor_source()
     helper_start = editor_source.index("function backupEditorState")
     helper_end = editor_source.index("// Custom Premium Confirmation Modal", helper_start)
     helper_source = editor_source[helper_start:helper_end]
@@ -956,7 +958,7 @@ def test_clear_and_session_reset_entries_block_while_save_is_in_flight():
     assert node, "Node.js is required for the frontend executable regression"
 
     import_source = read_import_source()
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = read_editor_source()
     guard_start = import_source.index("function blockEditorSessionChangeWhileSaving()")
     guard_end = import_source.index("window.isQuestionSaveInFlight", guard_start)
     guard_source = import_source[guard_start:guard_end]
@@ -1159,7 +1161,7 @@ let peak = 0;
 
 
 def test_shared_question_preview_pipeline_is_used_by_editor_and_duplicate_review():
-    editor_source = _read(STATIC_JS_DIR / "editor.js")
+    editor_source = read_editor_source()
     import_source = read_import_source()
 
     helper_start = editor_source.index("function renderQuestionPreviewContent")

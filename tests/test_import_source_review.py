@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def review_script():
     source = read_import_source()
     api_source = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
-    editor_source = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+    editor_source = read_editor_source()
 
     def section(start, end):
         begin = source.index(start)

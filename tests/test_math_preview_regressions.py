@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from frontend_sources import read_editor_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def run_preview_script(assertions):
-    source = (PROJECT_ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+    source = read_editor_source()
     start = source.index("function cleanChoiceStemParentheses(text)")
     marker = "window.preprocessFormulaForKaTeX = preprocessFormulaForKaTeX;"
     end = source.index(marker, start) + len(marker)

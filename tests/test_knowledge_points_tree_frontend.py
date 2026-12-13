@@ -3,10 +3,11 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from frontend_sources import read_editor_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EDITOR = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+EDITOR = read_editor_source()
 
 
 def section(start, end):

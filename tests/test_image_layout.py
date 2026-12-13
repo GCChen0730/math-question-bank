@@ -17,6 +17,7 @@ from mathbank.paper_helper import build_latex_document, compile_tex_to_pdf
 from mathbank.word_export_helper import build_word_document
 from mathbank.database import Base, Question
 from mathbank import db_migrations
+from frontend_sources import read_editor_source, read_paper_utils_source
 
 A = '![](/static/uploads/a.png)'
 B = '![](/static/uploads/b.png)'
@@ -220,13 +221,13 @@ def test_math_repair_preserves_individual_image_layout_through_editor_and_paper(
     root = Path(__file__).resolve().parents[1]
     api = (root / 'static/js/api.js').read_text(encoding="utf-8")
     shared = api[api.index('window.ImageLayoutTools = {'):api.index('const FigureLayoutState = {')]
-    editor = (root / 'static/js/editor.js').read_text(encoding="utf-8")
+    editor = read_editor_source()
     editor_start = editor.index('function transformFillinMacro(clean)')
     editor_end_marker = 'window.parseMarkdownWithMath = parseMarkdownWithMath;'
     editor_end = editor.index(editor_end_marker, editor_start) + len(editor_end_marker)
-    paper = (root / 'static/js/paper.js').read_text(encoding="utf-8")
+    paper = read_paper_utils_source()
     paper_start = paper.index('function shouldPreserveInlinePaperImages(raw)')
-    paper_end = paper.index('// Init on DOMContentLoaded', paper_start)
+    paper_end = len(paper)
     source = (r'向量 \mathbf{a}。前文111' + '\n\n' + anchored_content
               + '\n\n后文222 $x^2 +\ny^2 = 1$。\n\n![](/static/uploads/b_2.png)')
     layouts = {'a_1.png': {'align': 'left', 'size': 'small'}}

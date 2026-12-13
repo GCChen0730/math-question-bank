@@ -11,7 +11,12 @@ def import_files():
 
 
 def editor_files():
-    return [STATIC_JS_DIR / "editor.js", STATIC_JS_DIR / "editor-sidebar-autocomplete.js"]
+    return [
+        STATIC_JS_DIR / "editor.js",
+        STATIC_JS_DIR / "editor-sidebar-autocomplete.js",
+        STATIC_JS_DIR / "editor-02-drafts.js",
+        STATIC_JS_DIR / "editor-03-sidebar.js",
+    ]
 
 
 def _read(path):
@@ -24,3 +29,16 @@ def read_import_source():
 
 def read_editor_source():
     return "\n".join(_read(path) for path in editor_files())
+
+
+def paper_files():
+    return [STATIC_JS_DIR / "paper-utils.js", STATIC_JS_DIR / "paper.js"]
+
+
+def read_paper_utils_source():
+    return _read(STATIC_JS_DIR / "paper-utils.js")
+
+
+def read_paper_source():
+    return (read_paper_utils_source() + "\n// PAPER_UTILS_END\n"
+            + _read(STATIC_JS_DIR / "paper.js"))

@@ -4,10 +4,11 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from frontend_sources import read_paper_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PAPER = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+PAPER = read_paper_source()
 API = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
 
 

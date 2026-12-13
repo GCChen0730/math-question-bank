@@ -3,13 +3,14 @@
 from pathlib import Path
 import shutil
 import subprocess
+from frontend_sources import read_editor_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _frontend_source():
-    editor = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+    editor = read_editor_source()
     helpers = editor[:editor.index("// A subdivision always carries")]
     load_start = editor.index("        function loadQuestions(retryCount = 0)")
     load_end = editor.index("        // ==========================================", load_start)

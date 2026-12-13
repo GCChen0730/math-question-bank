@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 import subprocess
+from frontend_sources import read_editor_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,7 +12,7 @@ def _run_js(assertions: str):
     node = shutil.which('node')
     assert node, 'Node is required to execute frontend regression checks'
     source = (ROOT / 'static/js/ocr.js').read_text(encoding='utf-8')
-    editor_source = (ROOT / 'static/js/editor.js').read_text(encoding='utf-8')
+    editor_source = read_editor_source()
     helper_start = editor_source.index('function previewLiteralPattern()')
     helper_end = editor_source.index('window.normalizeNakedMathForPreview =', helper_start)
     preview_helpers = editor_source[helper_start:helper_end]
@@ -218,7 +219,7 @@ def test_complete_choices_ocr_keeps_option_picture_paths_byte_for_byte():
     ocr = (ROOT / 'static/js/ocr.js').read_text(encoding='utf-8')
     start = ocr.index('function loadToContentEditor(source, isAppend = false)')
     end = ocr.index('// Clear OCR image preview', start)
-    editor = (ROOT / 'static/js/editor.js').read_text(encoding='utf-8')
+    editor = read_editor_source()
     formatter_start = editor.index('function formatQuestionContent(text)')
     formatter_end = editor.index('// 🟢 智能心跳循环', formatter_start)
     script = r'''

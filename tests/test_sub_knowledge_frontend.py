@@ -1,15 +1,15 @@
 """The historical relation data is retained but is no longer a user classification UI."""
 from pathlib import Path
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source, read_paper_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_single_knowledge_controls_are_the_only_visible_classification_surface():
     index = (ROOT / "static/index.html").read_text(encoding="utf-8")
-    editor = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+    editor = read_editor_source()
     importer = read_import_source()
-    paper = (ROOT / "static/js/paper.js").read_text(encoding="utf-8")
+    paper = read_paper_source()
     assert 'id="editKnowledge"' in index and 'id="filterKnowledge"' in index
     for obsolete_id in ("editSubKnowledgePicker", "filterSubKnowledgePicker", "paperSubKnowledgePicker",
                         "editSubKnowledgeOptions", "filterSubKnowledgeOptions"):

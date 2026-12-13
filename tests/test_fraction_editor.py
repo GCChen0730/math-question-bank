@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+from frontend_sources import read_editor_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(scope="module")
 def fraction_editor_script():
     api = (ROOT / "static/js/api.js").read_text(encoding="utf-8")
-    editor = (ROOT / "static/js/editor.js").read_text(encoding="utf-8")
+    editor = read_editor_source()
     action_end = "window.normalizeEditorFractions = normalizeEditorFractions;"
     sources = [
         api[api.index("const EditorState ="):api.index("// Global variables")],

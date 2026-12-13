@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import import_files, read_import_source
+from frontend_sources import import_files, read_editor_source, read_import_source, read_paper_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +17,10 @@ JS_FILES = (
     STATIC_JS_DIR / "api.js",
     STATIC_JS_DIR / "editor.js",
     STATIC_JS_DIR / "editor-sidebar-autocomplete.js",
+    STATIC_JS_DIR / "editor-02-drafts.js",
+    STATIC_JS_DIR / "editor-03-sidebar.js",
     STATIC_JS_DIR / "ocr.js",
+    STATIC_JS_DIR / "paper-utils.js",
     STATIC_JS_DIR / "paper.js",
     *import_files(),
 )
@@ -28,8 +31,7 @@ def _read(path: Path) -> str:
 
 
 def _read_editor() -> str:
-    return (_read(STATIC_JS_DIR / "editor.js") + "\n"
-            + _read(STATIC_JS_DIR / "editor-sidebar-autocomplete.js"))
+    return read_editor_source()
 
 
 class _ElementIndex(HTMLParser):
@@ -356,7 +358,7 @@ if (katexCalls !== 2 || choicesCalls !== 2) {
 
 
 def test_paper_preview_separates_choices_before_figure_layout():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     css_source = _read(CSS_PATH)
 
     helper_start = paper_source.index("function splitChoiceContentForPaperPreview(raw)")
@@ -409,7 +411,7 @@ if (!result.choicesRaw.startsWith(String.raw`\begin{choices}`) || !result.choice
 
 
 def test_a4_preview_paginates_by_measured_height_and_keeps_every_question():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     css_source = _read(CSS_PATH)
     helper_start = paper_source.index("function paginatePaperBlocksByHeight(")
     helper_marker = "window.paginatePaperBlocksByHeight = paginatePaperBlocksByHeight;"
@@ -509,11 +511,11 @@ if (firstPageHeadingPages.length !== 2 || firstPageHeadingPages[0].length !== 0 
 
 
 def test_paper_preview_preserves_images_at_authored_complex_content_positions():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     helper_start = paper_source.index(
         "function shouldPreserveInlinePaperImages(raw)"
     )
-    helper_end = paper_source.index("// Init on DOMContentLoaded", helper_start)
+    helper_end = paper_source.index("// PAPER_UTILS_END", helper_start)
     helper_source = paper_source[helper_start:helper_end]
 
     node = shutil.which("node")
@@ -570,11 +572,11 @@ if (!simpleRendered.includes('data-figure-align-qid="43"')) {
 
 
 def test_paper_figure_size_presets_and_auto_wide_resolution_are_executable():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     helper_start = paper_source.index(
         "function shouldPreserveInlinePaperImages(raw)"
     )
-    helper_end = paper_source.index("// Init on DOMContentLoaded", helper_start)
+    helper_end = paper_source.index("// PAPER_UTILS_END", helper_start)
     page_geometry = next(line for line in paper_source.splitlines() if 'const A4_PAGE =' in line)
     helper_source = page_geometry + '\n' + paper_source[helper_start:helper_end]
 
@@ -660,9 +662,9 @@ def test_bottom_left_figure_layout_runs_across_state_and_both_previews():
     ) + len(editor_preview_end_marker)
     editor_preview_source = ocr_source[editor_preview_start:editor_preview_end]
 
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     paper_helper_start = paper_source.index("function shouldPreserveInlinePaperImages(raw)")
-    paper_helper_end = paper_source.index("// Init on DOMContentLoaded", paper_helper_start)
+    paper_helper_end = paper_source.index("// PAPER_UTILS_END", paper_helper_start)
     paper_helper_source = paper_source[paper_helper_start:paper_helper_end]
 
     node = shutil.which("node")
@@ -744,7 +746,7 @@ if (embedded.figAlign !== 'bottom_left' || !embedded.imgHtml.includes('justify-s
 
 
 def test_paper_and_editor_figure_layout_controls_keep_their_write_boundaries():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     ocr_source = _read(STATIC_JS_DIR / "ocr.js")
     import_source = read_import_source()
 
@@ -930,7 +932,7 @@ if (popoverCount !== 2 || openCount !== 1) {
 
 
 def test_right_layout_size_choices_resolve_to_visible_safe_layouts():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     wrapper_start = paper_source.index("window.setFigureAlign = function")
     wrapper_end = paper_source.index(
         "window.showFigureAlignPopover = function", wrapper_start
@@ -1004,7 +1006,7 @@ if (editorState.align !== 'right' || editorState.size !== 'small') {
 
 
 def test_paper_figure_layout_writes_are_serial_and_reconcile_live_objects():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     handler_start = paper_source.index("const figureLayoutWrites = Object.create(null)")
     handler_end = paper_source.index(
         "window.showFigureAlignPopover = function", handler_start
@@ -1171,7 +1173,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 
 def test_solution_space_controls_stay_at_the_resizable_zone_top():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     block_start = paper_source.index("solutionBlankHtml = `")
     block_end = paper_source.index("const itemHtml = `", block_start)
     block_source = paper_source[block_start:block_end]
@@ -1298,7 +1300,7 @@ def test_modal_manager_traps_focus_handles_escape_and_restores_focus():
     editor_source = _read_editor()
     import_source = read_import_source()
     ocr_source = _read(STATIC_JS_DIR / "ocr.js")
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     for marker in (
         "window.MathBankModal = MathBankModal",
@@ -1330,7 +1332,7 @@ def test_modal_manager_traps_focus_handles_escape_and_restores_focus():
 
 
 def test_loading_saved_paper_restores_modal_background_interactivity():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     close_start = paper_source.index("window.closeSavedPapersModal = function ()")
     close_end = paper_source.index("window.openSavedPapersModal = async function ()", close_start)
@@ -1375,7 +1377,7 @@ def test_mobile_layout_touch_targets_and_dialog_panes_have_regression_guards():
     assert "#bankWorkspaceSection.bank-browser.hidden" in css_source
     assert "#importWorkspaceSection.hidden" in css_source
     assert "#recordsWorkspaceSection.hidden" in css_source
-    assert "sidebar-pagination-controls" in _read(STATIC_JS_DIR / "editor.js")
+    assert "sidebar-pagination-controls" in read_editor_source()
 
 
 def test_application_shell_navigation_reuses_peer_workspaces():
@@ -1384,7 +1386,7 @@ def test_application_shell_navigation_reuses_peer_workspaces():
     css_source = _read(CSS_PATH)
     api_source = _read(STATIC_JS_DIR / "api.js")
     import_source = read_import_source()
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     workspace_source = _read(STATIC_JS_DIR / "workspace.js")
 
     assert elements["appNavigation"]["aria-label"] == "MathBank 主导航"
@@ -1532,7 +1534,7 @@ def test_saved_paper_records_reuses_existing_actions_in_a_dedicated_workspace():
     elements = _index_elements()
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     for element_id in (
         "recordsWorkspaceSection",
@@ -1639,7 +1641,7 @@ def test_smart_paper_studio_uses_clear_peer_panels_without_replacing_workflows()
     elements = _index_elements()
     index_source = _read(INDEX_PATH)
     css_source = _read(CSS_PATH)
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     for element_id in (
         "paperWorkspaceSection",
@@ -1870,7 +1872,7 @@ def test_add_drawing_and_edit_drawing_are_separate_actions():
 
 
 def test_paper_question_answers_are_collapsible_and_loaded_on_demand():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     for marker in (
         "answerCache: Object.create(null)",
@@ -1890,7 +1892,7 @@ def test_final_ui_polish_shares_rhythm_feedback_and_dark_surfaces():
     css_source = _read(CSS_PATH)
     index_source = _read(INDEX_PATH)
     editor_source = _read_editor()
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     rendered_sources = "\n".join((index_source, editor_source, paper_source))
 
     for token in (
@@ -1989,7 +1991,7 @@ def test_sidebar_uses_server_pagination_and_latest_request_wins():
 
 
 def test_paper_bank_stream_uses_server_pagination_and_latest_request_wins():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     api_source = _read(STATIC_JS_DIR / 'api.js')
     point_start = api_source.index('const KnowledgePointState = (() =>')
     point_marker = 'window.KnowledgePointState = KnowledgePointState;'
@@ -2161,7 +2163,7 @@ global.fetch = (url, options = {}) => {
 
 
 def test_paper_cart_full_revalidation_separates_missing_from_transient_failure_and_preserves_layout():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     state_start = paper_source.index("let bankQuestionsAbortController = null;")
     state_end = paper_source.index("// Fetch one server-paginated page", state_start)
     state_source = paper_source[state_start:state_end]
@@ -2304,7 +2306,7 @@ global.console = { ...console, error() {} };
 
 
 def test_paper_pagination_scrolls_only_the_question_list():
-    source = _read(STATIC_JS_DIR / "paper.js")
+    source = read_paper_source()
     start = source.index("    function scrollPaperQuestionStreamToTop()")
     end = source.index("    window.retryPaperBankQuestions", start)
     script = r'''
@@ -2336,7 +2338,7 @@ assert.equal(root.scrollTop, 0);
 
 
 def test_paper_selected_stream_paginates_with_full_cart_indexes_and_total_counts():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     state_start = paper_source.index("function clampPaperStreamPage")
     state_end = paper_source.index("function cancelBankQuestionsFetch", state_start)
     state_source = paper_source[state_start:state_end]
@@ -2497,7 +2499,7 @@ if (html.includes('paper-resource-source')) throw new Error('blank sources must 
 
 
 def test_paper_source_information_is_ellipsized_and_outside_the_printed_canvas():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     canvas_start = paper_source.index("// Render Part 4")
     assert 'paper-resource-source' not in paper_source[canvas_start:]
     css = _read(CSS_PATH)
@@ -2509,7 +2511,7 @@ def test_paper_source_information_is_ellipsized_and_outside_the_printed_canvas()
 
 
 def test_paper_cart_actions_reject_changed_hydration_snapshot_and_are_single_flight():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     state_start = paper_source.index("let bankQuestionsAbortController = null;")
     state_end = paper_source.index("// Fetch one server-paginated page", state_start)
     helper_start = paper_source.index("    function normalizeSectionOrder(")
@@ -2638,7 +2640,7 @@ global.fetch = (url) => {
 
 
 def test_paper_missing_question_recovery_removes_only_confirmed_missing_items():
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
     storage_start = paper_source.index("function saveCartToStorage()")
     storage_end = paper_source.index("function saveMetaToStorage()", storage_start)
     storage_source = paper_source[storage_start:storage_end]
@@ -2740,7 +2742,7 @@ if (streamRenders !== 1 || canvasRenders !== 1 ||
 
 
 def test_paper_reload_removes_only_fresh_missing_questions_without_confirmation():
-    source = _read(STATIC_JS_DIR / "paper.js")
+    source = read_paper_source()
     storage_start = source.index("function saveCartToStorage()")
     storage_end = source.index("function saveMetaToStorage()", storage_start)
     state_start = source.index("let bankQuestionsAbortController = null;")
@@ -2939,7 +2941,7 @@ function deferred() {
 
 def test_word_export_prepares_pandoc_once_and_can_continue_in_compatibility_mode():
     index_source = _read(INDEX_PATH)
-    paper_source = _read(STATIC_JS_DIR / "paper.js")
+    paper_source = read_paper_source()
 
     for marker in (
         'id="pandocInstallModal"',
@@ -2962,7 +2964,7 @@ def test_word_export_prepares_pandoc_once_and_can_continue_in_compatibility_mode
 
 
 def test_word_export_warns_when_download_contains_unconverted_formulas():
-    source = _read(STATIC_JS_DIR / "paper.js")
+    source = read_paper_source()
     download = source[source.index("    async function generateAndDownloadWord(payload)"):
                       source.index("    window.exportPaperWord =")]
     script = r"""
@@ -2990,7 +2992,7 @@ function rememberPaperExportPreflight() {}
 
 
 def test_rejoined_pandoc_install_failure_allows_retry_compatibility_and_cancel():
-    source = _read(STATIC_JS_DIR / "paper.js")
+    source = read_paper_source()
     helpers = source[source.index("    function resetPandocInstallModal()"):
                      source.index("    async function generateAndDownloadWord(payload)")]
     node = shutil.which("node")

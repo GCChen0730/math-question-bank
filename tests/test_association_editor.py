@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import read_import_source
+from frontend_sources import read_editor_source, read_import_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +15,7 @@ def test_association_baseline_and_stale_responses():
     node = shutil.which("node")
     assert node, "Node.js is required for executable frontend regression"
     api = (ROOT / "static/js/api.js").read_text()
-    editor = (ROOT / "static/js/editor.js").read_text()
+    editor = read_editor_source()
     imports = read_import_source()
     sources = [
         FRONTEND_TIMEOUTS,
