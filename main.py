@@ -73,6 +73,8 @@ from mathbank.database import (
 from mathbank.sub_knowledge import detect_curriculum_version, normalize_sub_knowledge
 from mathbank import document_pipeline, paper_selection_pipeline, question_write
 from mathbank import question_assets, question_duplicate_service
+from mathbank import metadata_config
+from mathbank import system_service
 from mathbank import ocr_service
 from mathbank import tikz_compile
 from mathbank.fillin import normalize_fillin_macro  # noqa: F401  (兼容内部工具与 host.* 晚绑定)
@@ -499,116 +501,24 @@ def schedule_question_fingerprint_retry(
 
 
 def print_startup_diagnostics():
-    """打印不扫描 PATH、不阻塞就绪的基础启动诊断。"""
-    is_venv = sys.prefix != sys.base_prefix
-    env_type = f"虚拟环境 ({os.path.basename(sys.prefix)})" if is_venv else "全局/系统环境"
-    pdf_insp_ok = is_pdf_inspector_available()
-
-    print("=" * 64, flush=True)
-    print("      本地数学题库教研系统 (MathBank) 启动自检与诊断面板", flush=True)
-    print("=" * 64, flush=True)
-    print(f"  • Python 运行环境   : {sys.version.split()[0]} [{env_type}]", flush=True)
-    print(f"  • Python 可执行路径 : {sys.executable}", flush=True)
-    if is_venv:
-        print(f"  • 虚拟环境根目录   : {sys.prefix}", flush=True)
-    print(f"  • PDF Inspector 引擎: {'🚀 已就绪 (原生矢量试卷毫秒级直提)' if pdf_insp_ok else '⚠️ 未安装 (已自动平滑降级至 VLM 多模态 OCR)'}", flush=True)
-    print("  • 可选排版工具   : 服务就绪后后台检测", flush=True)
-    print(f"  • SQLite 本地数据库 : {DATABASE_PATH}", flush=True)
-    print(f"  • 项目静态与根路径 : {PROJECT_ROOT}", flush=True)
-    print("=" * 64, flush=True)
+    return system_service.print_startup_diagnostics(sys.modules[__name__])
 
 
 print_startup_diagnostics()
 
 
 def print_optional_tool_diagnostics():
-    """服务就绪后再扫描可选工具，避免慢 PATH 阻断启动。"""
-
-    latex_engine = shutil.which("xelatex") or shutil.which("pdflatex")
-    pandoc_path = os.getenv("MATHBANK_PANDOC_PATH", "").strip() or shutil.which("pandoc")
-    try:
-        import pymupdf  # noqa: F401
-
-        pymupdf_status = "ready"
-    except ImportError:
-        pymupdf_status = "missing"
-    print(
-        "[Optional Tools] "
-        f"latex={latex_engine or 'missing'}, "
-        f"pandoc={pandoc_path or 'missing'}, "
-        f"pymupdf={pymupdf_status}",
-        flush=True,
-    )
+    return system_service.print_optional_tool_diagnostics(sys.modules[__name__])
 
 def heal_database_curriculum_names():
-    """Normalize proven book aliases without deleting stored knowledge labels.
-
-    Historical imports may use chapter-level or custom labels, and a mirror can
-    belong to another textbook version.  Absence from the current preset is not
-    evidence that a stored label is invalid.  Startup must preserve those values;
-    classification changes belong to an explicit user edit or reviewed migration.
-    """
-    from mathbank.database import SessionLocal
-    db = SessionLocal()
-    try:
-        mappings = {
-            "选择性必修一": "选修一",
-            "选择性必修二": "选修二",
-            "选择性必修三": "选修三",
-            "必修第一册": "必修一",
-            "必修第二册": "必修二",
-            "必修第三册": "必修三",
-            "必修第四册": "必修四",
-        }
-        updated_questions = 0
-        for old, new in mappings.items():
-            res = db.query(Question).filter(Question.category_compulsory == old).update(
-                {Question.category_compulsory: new}, synchronize_session=False
-            )
-            updated_questions += res
-            
-        updated_mappings = 0
-        for old, new in mappings.items():
-            res = db.query(QuestionCurriculum).filter(QuestionCurriculum.compulsory == old).update(
-                {QuestionCurriculum.compulsory: new}, synchronize_session=False
-            )
-            updated_mappings += res
-
-        if updated_questions > 0 or updated_mappings > 0:
-            db.commit()
-            print(f"[Self-Healing DB] Migrated book aliases for {updated_questions} questions and {updated_mappings} mappings; preserved all knowledge labels.")
-    except Exception as e:
-        db.rollback()
-        print(f"[Self-Healing DB Error] Failed to run database book names migration: {e}")
-    finally:
-        db.close()
+    return metadata_config.heal_database_curriculum_names(sys.modules[__name__])
 
 UPLOAD_DIR_REL = "static/test_uploads" if IS_TESTING else "static/uploads"
 UPLOAD_DIR = str(TEST_UPLOADS_DIR if IS_TESTING else UPLOADS_DIR)
 register_asset_store(UPLOAD_DIR, RETAINED_UPLOADS_DIR / ("test" if IS_TESTING else "uploads"))
 
 def load_or_create_local_token() -> str:
-    token_dir = str(SYSTEM_GENERATED_DIR)
-    os.makedirs(token_dir, exist_ok=True)
-    harden_private_path(token_dir, directory=True)
-    token_file = os.path.join(token_dir, "local_token")
-    if os.path.exists(token_file):
-        try:
-            harden_private_path(token_file)
-            with open(token_file, "r", encoding="utf-8") as f:
-                token = f.read().strip()
-                if token and len(token) >= 16:
-                    return token
-        except Exception as e:
-            print(f"[Security] Failed to read persistent token: {e}")
-            
-    # Generate new token
-    token = secrets.token_hex(16)
-    try:
-        write_private_text_atomic(token_file, token)
-    except Exception as e:
-        print(f"[Security] Failed to write persistent token: {e}")
-    return token
+    return system_service.load_or_create_local_token(sys.modules[__name__])
 
 LOCAL_TOKEN = load_or_create_local_token()
 
@@ -1488,102 +1398,15 @@ app.include_router(create_settings_router(get_env_file=lambda: ENV_FILE))
 # ----------------- Version & Update Check API -----------------
 
 def parse_version_tuple(v_str: str):
-    """Parse version string like 'v2.0.1' or '2.0.1' into integer tuple for comparison."""
-    if not v_str:
-        return (0, 0, 0)
-    cleaned = v_str.strip().lstrip("vV").split("-")[0].split("+")[0]
-    parts = []
-    for p in cleaned.split("."):
-        try:
-            parts.append(int(re.sub(r"\D", "", p) or "0"))
-        except Exception:
-            parts.append(0)
-    while len(parts) < 3:
-        parts.append(0)
-    return tuple(parts[:3])
+    return system_service.parse_version_tuple(sys.modules[__name__], v_str)
 
 @app.get("/api/version")
 def get_version_info():
-    """Return local version info."""
-    from mathbank import __version__, GITHUB_REPO
-    from mathbank.paths import project_instance_id
-    is_git_repo = (PROJECT_ROOT / ".git").exists()
-    return {
-        "current_version": __version__,
-        "repo": GITHUB_REPO,
-        "is_git_repo": is_git_repo,
-        "server_instance_id": SERVER_INSTANCE_ID,
-        "project_instance_id": project_instance_id(),
-    }
+    return system_service.get_version_info(sys.modules[__name__])
 
 @app.get("/api/version/check-update")
 def check_version_update():
-    """Check for latest release on GitHub."""
-    from mathbank import __version__, GITHUB_REPO
-    from mathbank.ai_http import robust_request_get
-    
-    is_git_repo = (PROJECT_ROOT / ".git").exists()
-    current_ver = __version__
-    
-    result = {
-        "status": "success",
-        "current_version": current_ver,
-        "latest_version": current_ver,
-        "has_update": False,
-        "release_title": "",
-        "release_body": "",
-        "release_url": f"https://github.com/{GITHUB_REPO}/releases/latest",
-        "published_at": "",
-        "assets": {},
-        "is_git_repo": is_git_repo
-    }
-    
-    try:
-        url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-        headers = {
-            "Accept": "application/vnd.github.v3+json",
-            "User-Agent": "MathBank-Question-Bank-App"
-        }
-        resp = robust_request_get(url, headers=headers, timeout=5)
-        if resp.status_code == 200:
-            data = resp.json()
-            latest_tag = data.get("tag_name", "").strip()
-            latest_ver = latest_tag.lstrip("vV")
-            
-            # Compare versions
-            current_tuple = parse_version_tuple(current_ver)
-            latest_tuple = parse_version_tuple(latest_ver)
-            
-            has_update = latest_tuple > current_tuple
-            
-            assets_map = {}
-            for asset in data.get("assets", []):
-                name = asset.get("name", "")
-                download_url = asset.get("browser_download_url", "")
-                size_mb = round(asset.get("size", 0) / (1024 * 1024), 1)
-                download_count = asset.get("download_count", 0)
-                if "macOS" in name or "mac" in name.lower() or "darwin" in name.lower():
-                    assets_map["macOS"] = {"name": name, "url": download_url, "size_mb": size_mb, "downloads": download_count}
-                elif "Windows" in name or "win" in name.lower():
-                    assets_map["Windows"] = {"name": name, "url": download_url, "size_mb": size_mb, "downloads": download_count}
-            
-            result.update({
-                "latest_version": latest_tag,
-                "has_update": has_update,
-                "release_title": data.get("name", "") or latest_tag,
-                "release_body": data.get("body", ""),
-                "release_url": data.get("html_url", result["release_url"]),
-                "published_at": data.get("published_at", ""),
-                "assets": assets_map
-            })
-        else:
-            result["status"] = "warning"
-            result["message"] = f"GitHub API 返回状态码: {resp.status_code}"
-    except Exception as e:
-        result["status"] = "warning"
-        result["message"] = f"检查更新超时或失败: {str(e)}"
-        
-    return result
+    return system_service.check_version_update(sys.modules[__name__])
 
 # ----------------- TikZ Render & AI Correction API -----------------
 
@@ -1888,52 +1711,20 @@ def draw_tikz_from_image_endpoint(
 
 # ----------------- Questions Management API -----------------
 
-def curriculum_filter_expression(
-    compulsory=None, chapter=None, knowledge=None, *,
-    include_sub_knowledge=False, version_code=None,
-):
-    """Filter only the stored single-value classification, preserving relations."""
-
-    if include_sub_knowledge:
-        raise HTTPException(status_code=400, detail="细分关系仅作为历史证据保留，请使用原单值小节筛选")
-    fields = {"compulsory": compulsory, "chapter": chapter, "knowledge": knowledge}
-    fields = {field: value for field, value in fields.items() if value}
-    if not fields:
-        return None
-    return and_(*(getattr(Question, f"category_{field}") == value for field, value in fields.items()))
+def curriculum_filter_expression(compulsory=None, chapter=None, knowledge=None, *, include_sub_knowledge=False, version_code=None):
+    return metadata_config.curriculum_filter_expression(sys.modules[__name__], compulsory, chapter, knowledge, include_sub_knowledge=include_sub_knowledge, version_code=version_code)
 
 
-def apply_curriculum_filters(query, compulsory=None, chapter=None, knowledge=None, *,
-                             include_sub_knowledge=False, sub_knowledge=None,
-                             sub_knowledge_mode="any", version_code=None):
-    expression = curriculum_filter_expression(
-        compulsory, chapter, knowledge, include_sub_knowledge=include_sub_knowledge,
-        version_code=version_code,
-    )
-    if expression is not None:
-        query = query.filter(expression)
-    if sub_knowledge_mode not in {"any", "all"}:
-        raise HTTPException(status_code=400, detail="细分知识点筛选模式必须是 any 或 all")
-    paths = normalize_sub_knowledge(sub_knowledge if sub_knowledge is not None else [])
-    if paths:
-        raise HTTPException(status_code=400, detail="细分关系仅作为历史证据保留，请使用原单值小节筛选")
-    return query
+def apply_curriculum_filters(query, compulsory=None, chapter=None, knowledge=None, *, include_sub_knowledge=False, sub_knowledge=None, sub_knowledge_mode='any', version_code=None):
+    return metadata_config.apply_curriculum_filters(sys.modules[__name__], query, compulsory, chapter, knowledge, include_sub_knowledge=include_sub_knowledge, sub_knowledge=sub_knowledge, sub_knowledge_mode=sub_knowledge_mode, version_code=version_code)
 
 
 def require_expected_curriculum_version(expected_version_code):
-    if expected_version_code is not None:
-        expected = str(expected_version_code).strip().upper()
-        if expected != get_active_version_code():
-            raise HTTPException(status_code=409, detail="教材版本已切换，请重新载入分类后保存")
+    return metadata_config.require_expected_curriculum_version(sys.modules[__name__], expected_version_code)
 
 
 def serialize_curriculum_write(function):
-    """Bind a synchronous question write to one active textbook version."""
-    @wraps(function)
-    def serialized(*args, **kwargs):
-        with _METADATA_SAVE_LOCK:
-            return function(*args, **kwargs)
-    return serialized
+    return metadata_config.serialize_curriculum_write(sys.modules[__name__], function)
 
 
 @app.get("/api/knowledge-points")
@@ -2837,78 +2628,16 @@ METADATA_FILE = str(DATA_BACKUP_DIR / ("custom_metadata_test.json" if IS_TESTING
 METADATA_CACHE = {}
 
 def get_current_curriculum():
-    return METADATA_CACHE.get("curriculum", RENJIAO_A_CURRICULUM)
+    return metadata_config.get_current_curriculum(sys.modules[__name__])
 
 def load_or_init_metadata():
-    global METADATA_CACHE
-    default_metadata = build_default_metadata("A")
-    
-    # Ensure backup directory exists
-    os.makedirs(os.path.dirname(METADATA_FILE), exist_ok=True)
-    
-    if os.path.exists(METADATA_FILE):
-        try:
-            with open(METADATA_FILE, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-                # Verify schema
-                if isinstance(loaded, dict) and "question_types" in loaded and "difficulties" in loaded and "curriculum" in loaded:
-                    # Self-heal metadata file (e.g. add 常规题, update simplified book names)
-                    modified = False
-                    has_normal = any(d.get("value") == "normal" for d in loaded.get("difficulties", []))
-                    if not has_normal:
-                        loaded["difficulties"].insert(1, {"value": "normal", "label": "常规题", "color": "text-blue-600 bg-blue-50 border-blue-200"})
-                        modified = True
-                        
-                    curriculum = loaded.get("curriculum", {})
-                    mappings = {
-                        "选择性必修一": "选修一",
-                        "选择性必修二": "选修二",
-                        "选择性必修三": "选修三",
-                        "必修第一册": "必修一",
-                        "必修第二册": "必修二",
-                        "必修第三册": "必修三",
-                        "必修第四册": "必修四",
-                    }
-                    new_curriculum = {}
-                    for comp, chapters in curriculum.items():
-                        mapped_comp = mappings.get(comp, comp)
-                        if mapped_comp != comp:
-                            modified = True
-                        new_curriculum[mapped_comp] = chapters
-                    if modified:
-                        loaded["curriculum"] = new_curriculum
-                        try:
-                            write_private_text_atomic(
-                                METADATA_FILE,
-                                json.dumps(loaded, ensure_ascii=False, indent=2),
-                            )
-                            print(f"[Metadata Self-Heal] Upgraded {METADATA_FILE} with simplified book names and normal difficulty.")
-                        except Exception as e:
-                            print(f"[Metadata Self-Heal Error] Failed to write updated metadata: {e}")
-                    
-                    METADATA_CACHE = loaded
-                    print(f"[Metadata] Loaded custom metadata from {METADATA_FILE}")
-                    return
-        except Exception as e:
-            print(f"[Metadata Warning] Error loading {METADATA_FILE}: {e}. Overwriting with default.")
-            
-    # Self-heal / initialize
-    try:
-        write_private_text_atomic(
-            METADATA_FILE,
-            json.dumps(default_metadata, ensure_ascii=False, indent=2),
-        )
-        print(f"[Metadata] Initialized default metadata at {METADATA_FILE}")
-    except Exception as e:
-        print(f"[Metadata Error] Could not write default metadata: {e}")
-        
-    METADATA_CACHE = default_metadata
+    return metadata_config.load_or_init_metadata(sys.modules[__name__])
 
 # Load metadata on startup
 load_or_init_metadata()
 
 def get_active_version_code() -> str:
-    return detect_curriculum_version(METADATA_CACHE)
+    return metadata_config.get_active_version_code(sys.modules[__name__])
 
 @app.get("/api/config/metadata")
 def get_metadata_config():
@@ -2951,22 +2680,8 @@ def get_curriculum_preset_config(version: str):
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-def route_chapter(comp: str, chap: str, know: str, target: str, *, target_curriculum=None,
-                  routing_index=None, point_codes=()) -> tuple[str, str, str]:
-    """Route only through exact directories and verified shared point paths."""
-    if routing_index is None:
-        if target_curriculum is None:
-            if target == get_active_version_code():
-                target_curriculum = METADATA_CACHE.get("curriculum", {})
-            else:
-                try:
-                    target_curriculum = load_curriculum(target)
-                except ValueError:
-                    return "", "", ""
-        routing_index = build_curriculum_routing_index(
-            [], get_active_version_code(), target, target_curriculum,
-        )
-    return route_curriculum_location(comp, chap, know, routing_index, point_codes=point_codes)
+def route_chapter(comp: str, chap: str, know: str, target: str, *, target_curriculum=None, routing_index=None, point_codes=()) -> tuple[str, str, str]:
+    return metadata_config.route_chapter(sys.modules[__name__], comp, chap, know, target, target_curriculum=target_curriculum, routing_index=routing_index, point_codes=point_codes)
 
 @app.post("/api/config/metadata")
 def save_metadata_config(
@@ -2982,242 +2697,17 @@ def save_metadata_config(
 
 
 def _save_metadata_config(payload: dict, background_tasks: BackgroundTasks, db: Session):
-    global METADATA_CACHE
-    # Validation
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="请求 Payload 格式错误")
-        
-    for field in ["question_types", "difficulties", "curriculum"]:
-        if field not in payload:
-            raise HTTPException(status_code=400, detail=f"元数据配置缺少核心字段: '{field}'")
-            
-    # Simple validate question_types and difficulties lists
-    if not isinstance(payload["question_types"], list) or not isinstance(payload["difficulties"], list):
-        raise HTTPException(status_code=400, detail="question_types 或 difficulties 必须是数组列表")
-        
-    if not isinstance(payload["curriculum"], dict):
-        raise HTTPException(status_code=400, detail="curriculum 必须是字典对象")
-
-    try:
-        target_version = detect_curriculum_version(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    # Newly saved customizations retain their identity even after chapter
-    # titles are edited.  Existing files without it remain readable as before.
-    payload = {**payload, "curriculum_version": target_version}
-        
-    old_metadata = METADATA_CACHE
-    metadata_path = Path(METADATA_FILE)
-    old_file_contents = (
-        metadata_path.read_text(encoding="utf-8") if metadata_path.exists() else None
-    )
-    file_replaced = False
-    transaction_committed = False
-    switch_summary = None
-
-    # Update the curriculum mirror and metadata as one compensated operation.
-    try:
-        source_version = get_active_version_code()
-        # Incremental migration if curriculum version shifts
-        if source_version != target_version:
-            # Read only classification columns and batch all related evidence.
-            # Loading every full question or querying mirrors per row makes a
-            # first switch unnecessarily expensive for a large local library.
-            locations = db.query(Question.id, Question.category_compulsory,
-                                 Question.category_chapter, Question.category_knowledge).all()
-            mirrors = {(row.question_id, row.version_code): row
-                       for row in db.query(QuestionCurriculum).filter(
-                           QuestionCurriculum.version_code.in_((source_version, target_version))).all()}
-            missing_ids = {row.id for row in locations if (row.id, target_version) not in mirrors}
-            codes_by_question = {}
-            if missing_ids:
-                for question_id, point_code in db.query(
-                        QuestionKnowledgePoint.question_id, QuestionKnowledgePoint.point_code).filter(
-                            QuestionKnowledgePoint.role == "main").all():
-                    if question_id in missing_ids:
-                        codes_by_question.setdefault(question_id, []).append(point_code)
-                catalog_paths = [{"point_code": row.point_code, **row.to_dict()}
-                                 for row in db.query(KnowledgePointCurriculum).filter(
-                                     KnowledgePointCurriculum.version_code.in_((source_version, target_version))).all()]
-                from mathbank.knowledge_points import get_curriculum_ancestors
-                routing_index = build_curriculum_routing_index(
-                    catalog_paths, source_version, target_version, payload["curriculum"],
-                    target_ancestors=get_curriculum_ancestors(target_version),
-                )
-            switch_summary = {"source_version": source_version, "target_version": target_version,
-                              "restored_existing": len(locations) - len(missing_ids),
-                              "created": 0, "section": 0, "chapter": 0, "unclassified": 0,
-                              "preserved_source_mirrors": 0}
-            source_snapshots = []
-            for question in locations:
-                source_map = mirrors.get((question.id, source_version))
-                if source_map is None:
-                    # A legacy main-table position is genuine source evidence;
-                    # freeze it before leaving so a later return is lossless.
-                    source_location = (question.category_compulsory, question.category_chapter, question.category_knowledge)
-                    source_snapshots.append({"question_id": question.id, "version_code": source_version,
-                                             **dict(zip(("compulsory", "chapter", "knowledge"), source_location))})
-                    switch_summary["preserved_source_mirrors"] += 1
-                else:
-                    source_location = (source_map.compulsory, source_map.chapter, source_map.knowledge)
-                if question.id not in missing_ids:
-                    continue  # Existing empty or historical positions are user data.
-                new_comp, new_chap, new_know = route_chapter(
-                    *source_location, target_version,
-                    routing_index=routing_index, point_codes=codes_by_question.get(question.id, ()),
-                )
-                db.add(QuestionCurriculum(question_id=question.id, version_code=target_version,
-                                         compulsory=new_comp, chapter=new_chap, knowledge=new_know))
-                switch_summary["created"] += 1
-                switch_summary["section" if new_know else "chapter" if new_chap else "unclassified"] += 1
-            if source_snapshots:
-                # Core INSERT keeps explicit historical NULL values; ORM
-                # defaults would otherwise turn those original values into "".
-                db.execute(QuestionCurriculum.__table__.insert(), source_snapshots)
-        # Batch update main questions table categories with target version values
-        from sqlalchemy import text
-        db.flush()
-        db.execute(text("""
-            UPDATE questions 
-            SET category_compulsory = (SELECT compulsory FROM question_curriculums WHERE question_id = questions.id AND version_code = :v),
-                category_chapter = (SELECT chapter FROM question_curriculums WHERE question_id = questions.id AND version_code = :v),
-                category_knowledge = (SELECT knowledge FROM question_curriculums WHERE question_id = questions.id AND version_code = :v)
-            WHERE EXISTS (SELECT 1 FROM question_curriculums WHERE question_id = questions.id AND version_code = :v)
-        """), {"v": target_version})
-
-        write_private_text_atomic(
-            metadata_path,
-            json.dumps(payload, ensure_ascii=False, indent=2),
-        )
-        file_replaced = True
-        db.commit()
-        transaction_committed = True
-    except Exception as e:
-        db.rollback()
-        if not transaction_committed:
-            METADATA_CACHE = old_metadata
-        if file_replaced and not transaction_committed:
-            try:
-                if old_file_contents is None:
-                    metadata_path.unlink(missing_ok=True)
-                else:
-                    write_private_text_atomic(metadata_path, old_file_contents)
-            except OSError as restore_error:
-                print(
-                    "[Metadata] Failed to restore metadata after DB rollback "
-                    f"(type={type(restore_error).__name__})."
-                )
-        raise HTTPException(status_code=500, detail=f"保存元数据失败: {str(e)}")
-
-    # Everything below is post-commit and must not change the successful save
-    # into an error response or compensate already-durable database changes.
-    METADATA_CACHE = payload
-    print(
-        f"[Metadata] Saved new custom metadata to {METADATA_FILE} "
-        f"(Detected version: {target_version})"
-    )
-    schedule_database_export(background_tasks, operation="save_metadata")
-    return {"status": "success", "message": "元数据配置保存成功！",
-            "curriculum_version": target_version, "classification_switch": switch_summary}
+    return metadata_config._save_metadata_config(sys.modules[__name__], payload, background_tasks, db)
 
 # ----------------- DB Statistics API -----------------
 
 @app.get("/api/stats")
-def get_db_stats(db: Session = Depends(get_db)):
-    try:
-        total = db.query(Question).count()
-        normal = db.query(Question).filter(Question.difficulty == "normal").count()
-        easy_error = db.query(Question).filter(Question.difficulty == "easy_error").count()
-        challenge = db.query(Question).filter(Question.difficulty == "challenge").count()
-        qiangji = db.query(Question).filter(Question.difficulty == "qiangji").count()
-        
-        # Cascaded Stage & Chapter Counts
-        rows = db.query(
-            Question.category_compulsory,
-            Question.category_chapter
-        ).all()
-        
-        comp_chap_stats = {}
-        for comp, chap in rows:
-            comp_val = comp or "未分类"
-            chap_val = chap or "未分章节"
-            if comp_val not in comp_chap_stats:
-                comp_chap_stats[comp_val] = {}
-            if chap_val not in comp_chap_stats[comp_val]:
-                comp_chap_stats[comp_val][chap_val] = 0
-            comp_chap_stats[comp_val][chap_val] += 1
-            
-        def compulsory_sort_key(comp_name: str):
-            if not comp_name or comp_name == "未分类":
-                return (99, 99, comp_name or "")
-            num_map = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6}
-            is_comp = 0 if ("必修" in comp_name and "选" not in comp_name) else 1
-            num = 99
-            for k, v in num_map.items():
-                if k in comp_name:
-                    num = min(num, v)
-            return (is_comp, num, comp_name)
-
-        sorted_comp_chap_stats = {
-            k: comp_chap_stats[k]
-            for k in sorted(comp_chap_stats.keys(), key=compulsory_sort_key)
-        }
-            
-        # Daily additions in local time (UTC+8)
-        date_rows = db.query(Question.created_at).all()
-        daily_adds = {}
-        for (created_at,) in date_rows:
-            if created_at:
-                # Convert UTC to UTC+8 local time
-                local_time = created_at + datetime.timedelta(hours=8)
-                date_str = local_time.strftime("%Y-%m-%d")
-                daily_adds[date_str] = daily_adds.get(date_str, 0) + 1
-
-        return {
-            "status": "success",
-            "total_count": total,
-            "normal_count": normal,
-            "easy_error_count": easy_error,
-            "challenge_count": challenge,
-            "qiangji_count": qiangji,
-            "compulsory_chapter_counts": sorted_comp_chap_stats,
-            "daily_adds": daily_adds
-        }
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"获取统计数据失败: {str(e)}"},
-            status_code=500
-        )
+def get_db_stats(db: Session=Depends(get_db)):
+    return system_service.get_db_stats(sys.modules[__name__], db)
 
 @app.get("/api/categories")
-def list_categories(db: Session = Depends(get_db)):
-    # Initialize with predefined curriculum
-    hierarchy = {}
-    for comp, chapters in get_current_curriculum().items():
-        hierarchy[comp] = {}
-        for chap, sections in chapters.items():
-            hierarchy[comp][chap] = list(sections)
-            
-    # Also fetch any custom entries from DB
-    results = db.query(
-        Question.category_compulsory,
-        Question.category_chapter,
-        Question.category_knowledge
-    ).distinct().all()
-    
-    for comp, chap, know in results:
-        if not comp:
-            continue
-        if comp not in hierarchy:
-            hierarchy[comp] = {}
-        if not chap:
-            continue
-        if chap not in hierarchy[comp]:
-            hierarchy[comp][chap] = []
-        if know and know not in hierarchy[comp][chap]:
-            hierarchy[comp][chap].append(know)
-            
-    return hierarchy
+def list_categories(db: Session=Depends(get_db)):
+    return system_service.list_categories(sys.modules[__name__], db)
 
 # ----------------- AI Auto-Classification API -----------------
 
@@ -3473,56 +2963,12 @@ def ai_parse_paper(
     )
 
 @app.get("/api/sources")
-def get_sources(db: Session = Depends(get_db)):
-    results = db.query(Question.source).distinct().all()
-    sources = []
-    for r in results:
-        val = r[0]
-        if val and val.strip():
-            sources.append(val.strip())
-            
-    # Sort alphabetically (case-insensitive)
-    sources.sort(key=str.lower)
-    return sources
+def get_sources(db: Session=Depends(get_db)):
+    return system_service.get_sources(sys.modules[__name__], db)
 
 @app.post("/api/shutdown")
-def shutdown_server(
-    x_mathbank_launch_id: str | None = Header(
-        None, alias="X-MathBank-Launch-ID"
-    ),
-):
-    if not x_mathbank_launch_id or not secrets.compare_digest(
-        x_mathbank_launch_id, SERVER_INSTANCE_ID
-    ):
-        raise HTTPException(status_code=409, detail="Server instance changed")
-
-    def stop_server():
-        time.sleep(0.5)
-        # Raising SIGINT inside this process lets uvicorn's installed handler
-        # run its normal lifespan shutdown.  On Windows, os.kill(SIGINT) would
-        # call TerminateProcess instead of delivering a cooperative console
-        # control event.
-        try:
-            signal.raise_signal(signal.SIGINT)
-        except Exception as exc:
-            _SHUTDOWN_SCHEDULED.clear()
-            print(f"[shutdown] Failed to raise cooperative SIGINT: {exc}")
-
-    with _SHUTDOWN_SCHEDULE_LOCK:
-        if _SHUTDOWN_SCHEDULED.is_set():
-            return {
-                "status": "already_stopping",
-                "message": "题库系统已在关闭中...",
-            }
-        _SHUTDOWN_SCHEDULED.set()
-        worker = threading.Thread(target=stop_server, daemon=True)
-        try:
-            worker.start()
-        except Exception:
-            _SHUTDOWN_SCHEDULED.clear()
-            raise
-    
-    return {"status": "success", "message": "题库系统正在关闭中..."}
+def shutdown_server(x_mathbank_launch_id: str | None=Header(None, alias='X-MathBank-Launch-ID')):
+    return system_service.shutdown_server(sys.modules[__name__], x_mathbank_launch_id)
 
 
 # ----------------- Storage Promotion Engine -----------------
