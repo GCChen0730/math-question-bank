@@ -523,6 +523,17 @@ async def app_lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="本地化数学题库管理系统 API", lifespan=app_lifespan)
+
+# ----------------- 域路由注册（组件化） -----------------
+from mathbank import ai_tools_api
+ai_tools_api.bind_host(sys.modules[__name__])
+app.include_router(ai_tools_api.router)
+from mathbank import tasks_api
+tasks_api.bind_host(sys.modules[__name__])
+app.include_router(tasks_api.router)
+from mathbank import upload_api
+upload_api.bind_host(sys.modules[__name__])
+app.include_router(upload_api.router)
 # ----------------- 域路由注册（组件化） -----------------
 knowledge_api.bind_host(sys.modules[__name__])
 app.include_router(knowledge_api.router)
@@ -776,51 +787,12 @@ def read_apple_touch_icon():
         status_code=404
     )
 
-@app.post("/api/format/fractions")
-def format_fraction_style(text: str = Form("", max_length=200000)):
-    """Format an editor snapshot without reading or writing stored questions."""
-    normalized = normalize_fraction_style(text)
-    return {"text": normalized, "changed": normalized != text}
+format_fraction_style = upload_api.format_fraction_style  # 兼容 main.format_fraction_style 直调与 monkeypatch
 
 
 # ----------------- Upload API -----------------
 
-@app.post("/api/upload")
-def upload_image(file: UploadFile = File(...)):
-    try:
-        raw = read_stream_limited(file.file, MAX_SINGLE_IMAGE_BYTES)
-        normalized = normalize_raster_image(raw)
-
-        # Never trust the client suffix.  The server-generated extension and
-        # re-encoded bytes prevent HTML/SVG/polyglot files being served same-origin.
-        filename = f"{uuid.uuid4().hex}{normalized.extension}"
-        filepath = os.path.join(UPLOAD_DIR, filename)
-
-        with open(filepath, "wb") as f:
-            f.write(normalized.data)
-
-        relative_path = f"/{UPLOAD_DIR_REL}/{filename}"
-        return {
-            "status": "success",
-            "file_path": relative_path,
-            "filename": file.filename
-        }
-    except UploadTooLargeError:
-        return JSONResponse(
-            content={"status": "error", "message": f"图片过大，请上传 {MAX_SINGLE_IMAGE_BYTES // (1024 * 1024)}MB 以内的文件。"},
-            status_code=413,
-        )
-    except InvalidImageError as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"图片上传失败: {str(e)}"},
-            status_code=400,
-        )
-    except Exception as e:
-        print(f"[Upload Error] {type(e).__name__}: {e}")
-        return JSONResponse(
-            content={"status": "error", "message": "文件上传失败，请检查文件后重试。"},
-            status_code=500
-        )
+upload_image = upload_api.upload_image  # 兼容 main.upload_image 直调与 monkeypatch
 
 # ----------------- OCR API -----------------
 
@@ -844,322 +816,11 @@ def draw_tikz_via_high_model(image_path: Optional[str], prefer_draw: str, latex_
     return tikz_compile.draw_tikz_via_high_model(sys.modules[__name__], image_path, prefer_draw, latex_content, instruction=instruction, existing_tikz=existing_tikz, require_image_support=require_image_support)
 
 
-@app.post("/api/ocr")
-def ocr_formula(
-    file: UploadFile = File(...),
-    engine: str = Form(None),
-    skip_tikz: bool = Form(False)
-):
-    import re
-    temp_filepath = None
-    try:
-        # OCR route is synchronous and runs in FastAPI's worker pool.  Stream
-        # only up to the endpoint cap, then fully decode/re-encode the image.
-        file_bytes = read_stream_limited(file.file, MAX_OCR_IMAGE_BYTES)
-        normalized = normalize_raster_image(file_bytes)
-        image = Image.open(io.BytesIO(normalized.data)).convert("RGB")
-        
-        # 1. 运行自适应图像去噪/自动切边预处理
-        image = auto_crop_image(image)
-        
-        # 将裁剪后的图片保存为持久化 OCR 文件，未来可作为题目配图
-        filename = f"ocr_original_{uuid.uuid4().hex[:12]}.png"
-        temp_filepath = os.path.join(UPLOAD_DIR, filename)
-        image.save(temp_filepath, format="PNG")
-        
-        # 确定调用的具体引擎。
-        # 临时传参 engine 取值: default, siliconflow, simpletex, ali_bailian
-        if not engine or engine == "default":
-            engine = os.getenv("OCR_PREFER_ENGINE", "siliconflow")
-            
-        print(f"[OCR Flow] 当前决策分配识图引擎: {engine}")
-        
-        latex_content = None
-        confidence = 0.95
-        provider = ""
-
-        known_ocr_engines = {
-            "deepseek",
-            "siliconflow",
-            "ali_bailian",
-            "bailian",
-            "zhongzhan",
-            "zhongzhan_gpt",
-            "zhongzhan_claude",
-        }
-        if engine in known_ocr_engines:
-            ocr_provider = resolve_ocr_provider(engine)
-            if ocr_provider.api_key and ocr_provider.api_key.strip():
-                try:
-                    with PDF_OCR_SEMAPHORE:
-                        latex_content = ocr_via_provider(
-                            temp_filepath,
-                            ocr_provider,
-                            single_question_layout=True,
-                        )
-                    confidence = 0.99
-                    provider = (
-                        f"{ocr_provider.provider_label} "
-                        f"({ocr_provider.model_name})"
-                    )
-                except Exception as e:
-                    print(
-                        f"[{ocr_provider.provider_label} 识别失败] "
-                        f"发生异常: {str(e)}"
-                    )
-            else:
-                print(
-                    f"[OCR Flow Warning] 未配置 {ocr_provider.credential_label}，"
-                    "当前识图引擎无法启动！"
-                )
-
-        if not latex_content:
-            raise RuntimeError("当前分配的识图引擎无法启动或识别失败。请检查系统设置中所选识图平台的 API Key、模型名称和接口地址。")
-
-        recognized = parse_single_ocr_response(latex_content)
-        recognized = review_single_ocr_figures(recognized, temp_filepath, ocr_provider,
-                                               post=post_chat_completion, semaphore=PDF_OCR_SEMAPHORE)
-        prefer_draw = os.getenv("PREFER_DRAW_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
-
-        def draw_one(crop_path, text_context, instruction):
-            return draw_tikz_via_high_model(
-                crop_path, prefer_draw, latex_content=text_context,
-                instruction=instruction, require_image_support=True,
-            )
-
-        def compile_one(code):
-            preview = compile_tikz_with_label_review(code, context=recognized["markdown"], adjust=True)
-            if preview.collisions:
-                (Path(UPLOAD_DIR) / Path(preview.image_path).name).unlink(missing_ok=True)
-                raise TikzGeometryError("图中点名与线条重叠。")
-            return preview
-
-        figures = materialize_ocr_illustrations(
-            recognized, image, skip_tikz=skip_tikz, upload_root=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL, draw=draw_one, compile_tikz=compile_one,
-            require_review=True, verified_crops=recognized["_verified_crops"],
-        )
-        figures = review_tikz_previews(figures, ocr_provider, upload_root=UPLOAD_DIR,
-                                       url_prefix=UPLOAD_DIR_REL, summary=recognized["illustration_review"],
-                                       post=post_chat_completion, semaphore=PDF_OCR_SEMAPHORE)
-        # Source slots are filled before math repair; neither protocol IDs nor
-        # JSON syntax can be reinterpreted as naked mathematical expressions.
-        latex_content = figures["markdown"].replace("\\,", "").replace("\\!", "")
-        latex_content = normalize_fillin_macro(latex_content)
-        latex_content = normalize_table_math_wrappers(latex_content)
-        latex_content = normalize_question_math_markdown(latex_content)
-        first_asset = figures["tikz_assets"][0] if figures["tikz_assets"] else {}
-
-        # 将 temp_filepath 置为 None，避免在 finally 块中被删除
-        saved_filepath = temp_filepath
-        temp_filepath = None
-
-        return {
-            "status": "success",
-            "latex": latex_content,
-            "confidence": confidence,
-            "provider": provider,
-            "image_path": f"/{UPLOAD_DIR_REL}/{os.path.basename(saved_filepath)}",
-            "tikz_code": first_asset.get("tikz_code"),
-            "tikz_image_path": first_asset.get("image_path"),
-            "illustrations": figures["illustrations"],
-            "tikz_assets": figures["tikz_assets"],
-            "image_layouts": figures["image_layouts"],
-            "warnings": figures["warnings"],
-            "illustration_review": figures["illustration_review"],
-        }
-    except UploadTooLargeError:
-        return JSONResponse(
-            content={"status": "error", "message": f"公式识图失败: 图片不能超过 {MAX_OCR_IMAGE_BYTES // (1024 * 1024)}MB。"},
-            status_code=413,
-        )
-    except InvalidImageError as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"公式识图失败: {str(e)}"},
-            status_code=400,
-        )
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"公式识图失败: {str(e)}"},
-            status_code=500
-        )
-    finally:
-        # 确保清理临时文件
-        if temp_filepath and os.path.exists(temp_filepath):
-            try:
-                os.remove(temp_filepath)
-            except Exception as e_cleanup:
-                print(f"[OCR Flow Cleanup Error] 无法删除临时文件 {temp_filepath}: {str(e_cleanup)}")
+ocr_formula = upload_api.ocr_formula  # 兼容 main.ocr_formula 直调与 monkeypatch
 
 # ----------------- DeepSeek AI Solve API -----------------
 
-@app.post("/api/ai/solve")
-def ai_solve(
-    content: str = Form(...),
-    question_type: str = Form("detailed_answer"),
-    ocr_result: str = Form(""),
-    custom_prompt: str = Form(""),
-    thinking: str = Form("enabled"),
-    model: str = Form(""),
-    stream: str = Form("false")
-):
-    provider = resolve_text_provider(model or os.getenv("PREFER_SOLVE_MODEL") or "deepseek-v4-pro")
-    api_key = provider.api_key
-    api_base = provider.api_base
-    model_name = provider.model_name
-    provider_name = provider.credential_label
-
-    if not api_key:
-        return JSONResponse(
-            content={
-                "status": "error", 
-                "message": f"未配置对应的 API Key ({provider_name})，无法智能解答！请在工作台右上角设置面板进行配置。"
-            },
-            status_code=400
-        )
-        
-    try:
-        system_instructions, user_prompt = build_ai_solve_prompts(
-            question_type=question_type,
-            content=content,
-            ocr_result=ocr_result,
-            custom_prompt=custom_prompt,
-        )
-
-        # Keep the legacy fallback cap for older Bailian models. Current
-        # Qwen3.7/3.8 requests are converted below to max_completion_tokens.
-        max_output_tokens = 8192 if provider.provider_code == "bailian" else 16384
-
-        data = {
-            "model": model_name,
-            "messages": [
-                {"role": "system", "content": system_instructions},
-                {"role": "user", "content": user_prompt}
-            ],
-            "max_tokens": max_output_tokens
-        }
-        
-        data["temperature"] = 0.2
-        data = apply_model_thinking_policy(
-            data,
-            provider=provider,
-            task="solve",
-            thinking_enabled=thinking == "enabled",
-        )
-
-        if stream == "true":
-            def event_generator():
-                data["stream"] = True
-                try:
-                    response = post_chat_completion(
-                        provider,
-                        data,
-                        timeout=AI_REQUEST_TIMEOUT_SECONDS,
-                        stream=True,
-                        check_status=False,
-                    )
-                    if response.status_code != 200:
-                        error_msg = f"{provider_name} 接口错误: HTTP {response.status_code}"
-                        yield f"data: {json.dumps({'status': 'error', 'message': error_msg}, ensure_ascii=False)}\n\n"
-                        return
-                    
-                    reasoning_count = 0
-                    content_count = 0
-                    
-                    for line in response.iter_lines():
-                        if not line:
-                            continue
-                        line_str = line.decode("utf-8").strip()
-                        if line_str.startswith("data:"):
-                            data_content = line_str[5:].strip()
-                            if data_content == "[DONE]":
-                                break
-                            try:
-                                chunk_json = json.loads(data_content)
-                                
-                                # 优先读取接口可能返回的官方 usage 统计
-                                usage = chunk_json.get("usage")
-                                if usage and isinstance(usage, dict):
-                                    c_tok = usage.get("completion_tokens")
-                                    r_tok = usage.get("completion_tokens_details", {}).get("reasoning_tokens") if isinstance(usage.get("completion_tokens_details"), dict) else None
-                                    if c_tok is not None:
-                                        content_count = max(content_count, c_tok)
-                                    if r_tok is not None:
-                                        reasoning_count = max(reasoning_count, r_tok)
-
-                                delta = chunk_json.get("choices", [{}])[0].get("delta", {})
-                                reasoning = delta.get("reasoning_content") or delta.get("reasoning") or ""
-                                content_piece = delta.get("content") or ""
-                                
-                                # 针对不同模型的流式数据块进行动态 Token 数量估算（兼容大 Chunk 输出模型如 Gemini Flash）
-                                if reasoning:
-                                    cjk_c = sum(1 for c in reasoning if '\u4e00' <= c <= '\u9fff' or '\u3000' <= c <= '\u303f' or '\uff00' <= c <= '\uffef')
-                                    oth_c = len(reasoning) - cjk_c
-                                    reasoning_count += max(1, int(cjk_c * 1.2 + oth_c / 4.0 + 0.99))
-                                if content_piece:
-                                    cjk_c = sum(1 for c in content_piece if '\u4e00' <= c <= '\u9fff' or '\u3000' <= c <= '\u303f' or '\uff00' <= c <= '\uffef')
-                                    oth_c = len(content_piece) - cjk_c
-                                    content_count += max(1, int(cjk_c * 1.2 + oth_c / 4.0 + 0.99))
-                                    
-                                if reasoning or content_piece:
-                                    yield f"data: {json.dumps({'status': 'processing', 'reasoning': reasoning, 'content': content_piece, 'reasoning_count': reasoning_count, 'content_count': content_count}, ensure_ascii=False)}\n\n"
-                            except Exception:
-                                continue
-                    yield f"data: {json.dumps({'status': 'done'}, ensure_ascii=False)}\n\n"
-                except requests.exceptions.Timeout:
-                    friendly_msg = (
-                        f"AI 解析生成超时（限制为 {AI_REQUEST_TIMEOUT_SECONDS} 秒）。这通常是因为 {provider_name} "
-                        f"服务端当前排队拥堵或推理速度过慢。建议您稍后再试，或在设置中切换为「DeepSeek 官方」或「阿里百炼」等更稳定的接口平台。"
-                    )
-                    yield f"data: {json.dumps({'status': 'error', 'message': friendly_msg}, ensure_ascii=False)}\n\n"
-                except Exception as e:
-                    yield f"data: {json.dumps({'status': 'error', 'message': f'AI 解析生成出错: {str(e)}'}, ensure_ascii=False)}\n\n"
-            
-            return StreamingResponse(event_generator(), media_type="text/event-stream")
-
-        # The same bounded wait applies to streamed and ordinary reasoning.
-        response = post_chat_completion(
-            provider,
-            data,
-            timeout=AI_REQUEST_TIMEOUT_SECONDS,
-            provider_name=provider_name,
-        )
-            
-        res_json = response.json()
-        
-        msg_obj = res_json.get("choices", [{}])[0].get("message", {})
-        ai_message = msg_obj.get("content") or ""
-        reasoning_content = msg_obj.get("reasoning_content") or ""
-        
-        # Robust fallback: if content is empty but reasoning is present, use reasoning as explanation
-        if not ai_message and reasoning_content:
-            ai_message = f"【深度思考推理过程】\n{reasoning_content}\n\n【参考解析】已成功生成推理步骤。如果需要标准的三板块排版，请尝试在控制面板中关闭「AI 深度思考推理」再次生成。"
-            
-        if not ai_message:
-            print(
-                f"[Solve API] Provider returned an empty message "
-                f"(provider={provider.provider_code}, status={response.status_code})."
-            )
-            raise Exception(f"{provider_name} 返回了空消息，请检查 API 或账户余额。")
-            
-        return {
-            "status": "success",
-            "solution": ai_message
-        }
-    except requests.exceptions.Timeout:
-        friendly_msg = (
-            f"AI 解析生成超时（限制为 {AI_REQUEST_TIMEOUT_SECONDS} 秒）。这通常是因为 {provider_name} "
-            f"服务端当前排队拥堵或推理速度过慢。建议您稍后再试，或在设置中切换为「DeepSeek 官方」或「阿里百炼」等更稳定的接口平台。"
-        )
-        return JSONResponse(
-            content={"status": "error", "message": friendly_msg},
-            status_code=500
-        )
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"AI 解析生成出错: {str(e)}"},
-            status_code=500
-        )
+ai_solve = ai_tools_api.ai_solve  # 兼容 main.ai_solve 直调与 monkeypatch
 
 # ----------------- Save ENV Settings from UI -----------------
 
@@ -1187,297 +848,14 @@ def compile_tikz_with_label_review(code, *, context='', adjust=False, circle_rev
     return tikz_compile.compile_tikz_with_label_review(sys.modules[__name__], code, context=context, adjust=adjust, circle_review=circle_review)
 
 
-@app.post("/api/render_tikz")
-def render_tikz_endpoint(tikz_code: str = Form(...), context: str = Form(""),
-                         review_labels: bool = Form(False), adjust_labels: bool = Form(False)):
-    """接收 TikZ 代码并编译成静态 PNG，返回其相对路径"""
-    try:
-        circle_review = {}
-        if review_labels or adjust_labels:
-            preview = compile_tikz_with_label_review(tikz_code, context=context, adjust=adjust_labels,
-                                                    circle_review=circle_review)
-            response = {"status": "success", "image_path": preview.image_path}
-            if preview.code != tikz_code:
-                response["tikz_code"] = preview.code
-            if preview.collisions:
-                response["label_collisions"] = preview.collisions
-        else:
-            image_path = (compile_tikz_to_png(tikz_code, context=context, circle_review=circle_review)
-                          if context or wants_circle_review(tikz_code) else compile_tikz_to_png(tikz_code))
-            response = {"status": "success", "image_path": image_path}
-        if circle_review:
-            response["circle_review"] = circle_review
-        return response
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+render_tikz_endpoint = ai_tools_api.render_tikz_endpoint  # 兼容 main.render_tikz_endpoint 直调与 monkeypatch
 
-@app.post("/api/correct_tikz")
-def correct_tikz_endpoint(
-    tikz_code: str = Form(...),
-    original_image_path: str = Form(...),
-    user_prompt: str = Form(None)
-):
-    """利用用户指定的高级绘图模型进行 TikZ 纠错，支持人工指导意见注入"""
-    import base64
+correct_tikz_endpoint = ai_tools_api.correct_tikz_endpoint  # 兼容 main.correct_tikz_endpoint 直调与 monkeypatch
 
-    # 动态读取高级绘图模型配置
-    prefer_draw = os.getenv("PREFER_DRAW_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
-    draw_provider = resolve_draw_provider(prefer_draw)
-    if not draw_provider.api_key:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"未配置 {draw_provider.credential_label}！"
-                "请在设置面板中配置后重试。"
-            ),
-        )
-    print(
-        f"[TikZ Correction] 启用 {draw_provider.provider_label} 高级模型进行纠错: "
-        f"{draw_provider.model_name}, Base URL: {draw_provider.chat_completions_url}"
-    )
-
-    # 对原始截图进行 Base64 编码
-    try:
-        clean_original_path = resolve_upload_asset(
-            original_image_path,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-        )
-    except AssetSecurityError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    try:
-        with open(clean_original_path, "rb") as f:
-            encoded_original = base64.b64encode(f.read()).decode("utf-8")
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"读取原始图片失败: {str(e)}")
-
-    # 尝试编译当前的 TikZ 代码
-    rendered_image_path = None
-    compile_error_log = None
-    try:
-        rendered_image_path = compile_tikz_to_png(tikz_code)
-    except Exception as e:
-        compile_error_log = str(e)
-
-    # 视觉比对模式（编译成功，获取到两张图）
-    if rendered_image_path:
-        try:
-            clean_rendered_path = resolve_upload_asset(
-                rendered_image_path,
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            )
-        except AssetSecurityError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        try:
-            with open(clean_rendered_path, "rb") as f:
-                encoded_rendered = base64.b64encode(f.read()).decode("utf-8")
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"读取渲染出的 TikZ 图片失败: {str(e)}")
-
-        prompt = build_tikz_correction_prompt(
-            tikz_code,
-            user_guidance=user_prompt,
-            rendered_comparison=True,
-        )
-
-        content_payload = [
-            {"type": "text", "text": prompt},
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:image/png;base64,{encoded_original}"
-                }
-            },
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:image/png;base64,{encoded_rendered}"
-                }
-            }
-        ]
-        
-        # 临时创建的渲染图在使用后也可以删除，以节省磁盘
-        try:
-            clean_rendered_path.unlink()
-        except Exception:
-            pass
-
-    # 报错自愈模式（编译失败，只有原始图 + 报错日志）
-    else:
-        prompt = build_tikz_correction_prompt(
-            tikz_code,
-            user_guidance=user_prompt,
-            compile_error_log=compile_error_log,
-            rendered_comparison=False,
-        )
-
-        content_payload = [
-            {"type": "text", "text": prompt},
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:image/png;base64,{encoded_original}"
-                }
-            }
-        ]
-
-    try:
-        corrected_code = request_tikz_completion(
-            draw_provider,
-            content_payload,
-            timeout=AI_REQUEST_TIMEOUT_SECONDS,
-        )
-        return {
-            "status": "success",
-            "corrected_code": corrected_code,
-            "mode": "visual_diff" if rendered_image_path else "error_recovery"
-        }
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"AI 纠错请求失败: {str(e)}")
-
-@app.post("/api/ai/draw_tikz")
-def draw_tikz_workbench_endpoint(
-    instruction: str = Form(""),
-    context: str = Form(""),
-    existing_tikz: str = Form(""),
-    reference_image_path: str = Form(""),
-    reference_image: Optional[UploadFile] = File(None),
-):
-    """从文字、参考图或已有源码生成/修改 TikZ，供手动录题工作台使用。"""
-
-    instruction = (instruction or "").strip()
-    context = (context or "").strip()
-    existing_tikz = (existing_tikz or "").strip()
-    reference_image_path = (reference_image_path or "").strip()
-    has_uploaded_reference = bool(reference_image and reference_image.filename)
-    has_reference = has_uploaded_reference or bool(reference_image_path)
-    if not instruction and not existing_tikz and not has_reference:
-        raise HTTPException(status_code=400, detail="请输入绘图要求、上传参考图或提供已有 TikZ 源码。")
-    if len(instruction) > 4000:
-        raise HTTPException(status_code=400, detail="绘图要求不能超过 4000 个字符。")
-    if len(context) > 30000:
-        raise HTTPException(status_code=400, detail="绘图上下文不能超过 30000 个字符。")
-    if len(existing_tikz) > 200000:
-        raise HTTPException(status_code=400, detail="TikZ 源码不能超过 200000 个字符。")
-
-    reference_path: Optional[Path] = None
-    temporary_reference_path: Optional[Path] = None
-    persisted_reference_url = ""
-    try:
-        if has_uploaded_reference:
-            raw = read_stream_limited(reference_image.file, MAX_SINGLE_IMAGE_BYTES)
-            normalized = normalize_raster_image(raw)
-            temporary_reference_path = Path(TMP_UPLOAD_DIR) / (
-                f"tikz_reference_{uuid.uuid4().hex}{normalized.extension}"
-            )
-            temporary_reference_path.write_bytes(normalized.data)
-            reference_path = temporary_reference_path
-        elif reference_image_path:
-            normalized_reference = normalize_upload_asset_reference(
-                reference_image_path,
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            )
-            reference_path = resolve_upload_asset(
-                normalized_reference,
-                uploads_dir=UPLOAD_DIR,
-                url_prefix=UPLOAD_DIR_REL,
-            )
-            persisted_reference_url = normalized_reference
-
-        prefer_draw = (
-            os.getenv("PREFER_DRAW_MODEL")
-            or os.getenv("PREFER_PARSE_MODEL")
-            or "Qwen/Qwen3-VL-32B-Instruct"
-        )
-        tikz_code = draw_tikz_via_high_model(
-            str(reference_path) if reference_path else None,
-            prefer_draw,
-            latex_content=context,
-            instruction=instruction,
-            existing_tikz=existing_tikz,
-            require_image_support=has_reference,
-        )
-        if not tikz_code:
-            raise RuntimeError(
-                "TikZ 绘图模型未返回可用源码，请检查绘图模型与 API 密钥设置。"
-            )
-        if temporary_reference_path is not None:
-            persisted_name = (
-                f"tikz_reference_{uuid.uuid4().hex}"
-                f"{temporary_reference_path.suffix.lower()}"
-            )
-            persisted_path = Path(UPLOAD_DIR) / persisted_name
-            temporary_reference_path.replace(persisted_path)
-            temporary_reference_path = None
-            persisted_reference_url = f"/{UPLOAD_DIR_REL}/{persisted_name}"
-        return {
-            "status": "success",
-            "tikz_code": tikz_code,
-            "used_reference_image": has_reference,
-            "reference_image_path": persisted_reference_url,
-        }
-    except UploadTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=f"参考图不能超过 {MAX_SINGLE_IMAGE_BYTES // (1024 * 1024)}MB。") from exc
-    except InvalidImageError as exc:
-        raise HTTPException(status_code=400, detail=f"参考图无效: {str(exc)}") from exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"AI TikZ 绘图失败: {str(exc)}") from exc
-    finally:
-        if temporary_reference_path is not None:
-            try:
-                temporary_reference_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+draw_tikz_workbench_endpoint = ai_tools_api.draw_tikz_workbench_endpoint  # 兼容 main.draw_tikz_workbench_endpoint 直调与 monkeypatch
 
 
-@app.post("/api/ai/draw_tikz_from_image")
-def draw_tikz_from_image_endpoint(
-    image_path: str = Form(...),
-    latex_content: str = Form(None),
-    x_local_token: str = Header(None, alias="X-Local-Token")
-):
-    """根据指定的题目图片，调用高级多模态模型生成对应的 LaTeX TikZ 代码"""
-    # Middleware already enforces this header for HTTP calls.  Keep the direct
-    # function guard tied to the same single token source for test/internal use.
-    if not x_local_token or not secrets.compare_digest(x_local_token, LOCAL_TOKEN):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-
-    try:
-        physical_path = resolve_upload_asset(
-            image_path,
-            uploads_dir=UPLOAD_DIR,
-            url_prefix=UPLOAD_DIR_REL,
-        )
-    except AssetSecurityError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-        
-    # 动态读取绘图高级模型配置
-    prefer_draw = os.getenv("PREFER_DRAW_MODEL") or os.getenv("PREFER_PARSE_MODEL") or "Qwen/Qwen3-VL-32B-Instruct"
-    
-    try:
-        print(f"[API Draw TikZ] 正在调用高级模型 {prefer_draw} 对插图 {image_path} 进行多模态 TikZ 绘图分析...")
-        tikz_code = draw_tikz_via_high_model(
-            physical_path,
-            prefer_draw,
-            latex_content=latex_content
-        )
-        
-        if not tikz_code:
-            raise RuntimeError(f"多模态高级模型 {prefer_draw} 未能生成有效的 TikZ 代码")
-            
-        return {
-            "status": "success",
-            "tikz_code": tikz_code
-        }
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=400, detail=f"AI 识图绘图失败: {str(e)}")
+draw_tikz_from_image_endpoint = ai_tools_api.draw_tikz_from_image_endpoint  # 兼容 main.draw_tikz_from_image_endpoint 直调与 monkeypatch
 
 # ----------------- Questions Management API -----------------
 
@@ -1820,256 +1198,24 @@ def list_categories(db: Session=Depends(get_db)):
 
 # ----------------- AI Auto-Classification API -----------------
 
-@app.post("/api/ai/classify")
-def ai_classify(content: str = Form(...), answer_markdown: str = Form(""),
-                review_markdown: str = Form(""), db: Session = Depends(get_db),
-                expected_version_code: Optional[str] = Form(None), quality: Optional[str] = Form(None)):
-    try:
-        classify_policy = resolve_classification_policy(mode=quality if isinstance(quality, str) else None)
-    except ValueError as exc:
-        return JSONResponse(content={"status": "error", "message": str(exc)}, status_code=400)
-    classify_model = (
-        os.getenv("PREFER_CLASSIFY_MODEL") 
-        or os.getenv("DEEPSEEK_CLASSIFY_MODEL") 
-        or os.getenv("PREFER_PARSE_MODEL") 
-        or "deepseek-flash"
-    )
-    
-    provider = resolve_text_provider(classify_model)
-    api_key = provider.api_key
-    api_base = provider.api_base
-    model_name = provider.model_name
-    provider_name = provider.credential_label
-
-    if not api_key:
-        return JSONResponse(
-            content={
-                "status": "error", 
-                "message": f"未配置对应的 API Key ({provider_name})，无法自动智能分类！请在工作台右上角设置面板进行配置。"
-            },
-            status_code=400
-        )
-        
-    try:
-        version_code = get_active_version_code()
-        if isinstance(expected_version_code, str) and expected_version_code != version_code:
-            return JSONResponse(content={"status": "error", "message": "当前教材版本已变化，请刷新后重新分类。"}, status_code=409)
-        curriculum = copy.deepcopy(get_current_curriculum())
-        knowledge_catalog = copy.deepcopy(load_ai_knowledge_catalog(db))
-        system_instructions = build_classification_system_prompt(curriculum, knowledge_catalog)
-        question_input = {"content": content,
-                          "answer_markdown": answer_markdown if isinstance(answer_markdown, str) else "",
-                          "review_markdown": review_markdown if isinstance(review_markdown, str) else ""}
-        user_message, input_context, input_warnings = build_classification_user_message(
-            question_input, provider, uploads_dir=UPLOAD_DIR, url_prefix=UPLOAD_DIR_REL)
-        if input_context.get("image_manifest"):
-            from mathbank.prompts import build_classification_image_evidence_rule
-            system_instructions += build_classification_image_evidence_rule()
-        started = time.monotonic()
-        data = {
-            "model": model_name,
-            "messages": [
-                {"role": "system", "content": system_instructions},
-                user_message
-            ],
-            "response_format": {
-                "type": "json_object"
-            },
-            "temperature": 0.2,
-            "max_tokens": classify_policy.output_tokens
-        }
-        
-        data = apply_model_thinking_policy(
-            data,
-            provider=provider,
-            task="classify",
-            thinking_enabled=classify_policy.thinking_enabled,
-        )
-        
-        response = post_chat_completion(
-            provider,
-            data,
-            timeout=CLASSIFICATION_TIMEOUT_SECONDS,
-            provider_name=provider_name,
-        )
-            
-        result, usage = parse_classification_response(response.json())
-        if "knowledge_points" in result:
-            question_input["knowledge_points"] = result["knowledge_points"]
-        annotate_ai_knowledge_points(question_input, knowledge_catalog,
-                                     image_sources=input_context.get("image_manifest"))
-        placement = {"category_compulsory": result.get("compulsory", ""),
-                     "category_chapter": result.get("chapter", ""),
-                     "category_knowledge": result.get("knowledge", "")}
-        normalize_import_classifications([placement], curriculum)
-        compulsory = placement["category_compulsory"]
-        chapter = placement["category_chapter"]
-        knowledge = placement["category_knowledge"]
-        structured_question_form = detect_structured_question_form(content)
-        question_form = structured_question_form or normalize_ai_question_form(
-            result.get("question_form")
-        )
-        question_form_source = "structure" if structured_question_form else "ai"
-        
-        # Verification: make sure returned values exist in get_current_curriculum()
-        if get_active_version_code() != version_code:
-            return JSONResponse(content={"status": "error", "message": "分类期间教材版本已变化，请保留当前编辑并重新分类。"}, status_code=409)
-        curr = curriculum
-        placement_valid = (compulsory in curr and chapter in curr[compulsory]
-                and isinstance(knowledge, str)
-                and (not knowledge or knowledge in curr[compulsory][chapter]))
-        return {
-                "status": "success",
-                "compulsory": compulsory,
-                "chapter": chapter,
-                "knowledge": knowledge,
-                "question_form": question_form,
-                "question_form_source": question_form_source,
-                "knowledge_points": question_input["knowledge_points"],
-                "knowledge_point_warnings": question_input["knowledge_point_warnings"] + input_warnings,
-                "knowledge_point_diagnostics": question_input["knowledge_point_diagnostics"],
-                "placement_valid": placement_valid,
-                "classification_diagnostics": {"elapsed_ms": round((time.monotonic() - started) * 1000),
-                    "usage": usage, "input_context": input_context,
-                    "policy": public_classification_policy(classify_policy),
-                    "effective_output_tokens": data.get("max_completion_tokens", data.get("max_tokens")),
-                    "effective_enable_thinking": data.get("enable_thinking"),
-                    "effective_reasoning_effort": data.get("reasoning_effort")},
-                "version_code": version_code,
-                **({"classification_review": placement["classification_review"]}
-                   if "classification_review" in placement else {}),
-            }
-            
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"AI 智能分类失败: {str(e)}"},
-            status_code=500
-        )
+ai_classify = ai_tools_api.ai_classify  # 兼容 main.ai_classify 直调与 monkeypatch
 
 # ----------------- LaTeX Batch Paper Import APIs -----------------
 
-@app.post("/api/upload/tex-source")
-def upload_tex_source(file: UploadFile = File(...)):
-    """Decode and inspect a single TeX source file without executing it."""
-    filename = file.filename or ""
-    if not filename.lower().endswith(".tex"):
-        return JSONResponse(
-            content={"status": "error", "message": "上传文件格式不正确，必须为 .tex 格式！"},
-            status_code=400,
-        )
-    try:
-        content = read_stream_limited(file.file, MAX_TEX_BYTES)
-        result = decode_and_prepare_tex(content)
-        return {
-            "status": "success",
-            "source": result["source"],
-            "title": result["title"],
-            "diagnostics": result["diagnostics"],
-        }
-    except UploadTooLargeError:
-        return JSONResponse(
-            content={"status": "error", "message": f"TeX 文件过大，请上传 {MAX_TEX_BYTES // (1024 * 1024)}MB 以内的单文件试卷源码！"},
-            status_code=413,
-        )
-    except ValueError as exc:
-        return JSONResponse(content={"status": "error", "message": str(exc)}, status_code=400)
+upload_tex_source = upload_api.upload_tex_source  # 兼容 main.upload_tex_source 直调与 monkeypatch
 
 
-@app.post("/api/upload/markdown-source")
-def upload_markdown_source(file: UploadFile = File(...)):
-    """Decode a bounded Markdown source without reading its linked assets."""
-    if not (file.filename or "").lower().endswith(".md"):
-        return JSONResponse(
-            content={"status": "error", "message": "上传文件格式不正确，必须为 .md 格式！"},
-            status_code=400,
-        )
-    try:
-        result = decode_and_prepare_markdown(read_stream_limited(file.file, MAX_MARKDOWN_BYTES))
-        return {
-            "status": "success",
-            "source": result["source"],
-            "title": result["title"],
-            "diagnostics": result["diagnostics"],
-        }
-    except UploadTooLargeError:
-        return JSONResponse(
-            content={"status": "error", "message": f"Markdown 文件过大，请上传 {MAX_MARKDOWN_BYTES // (1024 * 1024)}MB 以内的单文件试卷源码！"},
-            status_code=413,
-        )
-    except ValueError as exc:
-        return JSONResponse(content={"status": "error", "message": str(exc)}, status_code=400)
+upload_markdown_source = upload_api.upload_markdown_source  # 兼容 main.upload_markdown_source 直调与 monkeypatch
 
 
-@app.post("/api/upload/batch")
-def upload_batch_images(files: List[UploadFile] = File(...)):
-    try:
-        if not files or len(files) > 20:
-            return JSONResponse(
-                content={"status": "error", "message": "配图数量必须为 1 至 20 张。"},
-                status_code=400,
-            )
-        validated = []
-        total_bytes = 0
-        seen_names: set[str] = set()
-        for file in files:
-            original_name = tex_asset_basename(file.filename or "image") or "image"
-            normalized_name = original_name.casefold()
-            if normalized_name in seen_names:
-                raise ValueError(f"存在重名配图 {original_name}，请保留一张或先重命名。")
-            seen_names.add(normalized_name)
-            try:
-                raw = read_stream_limited(file.file, MAX_SINGLE_IMAGE_BYTES)
-            except UploadTooLargeError as exc:
-                raise ValueError(f"图片 {original_name} 超过 {MAX_SINGLE_IMAGE_BYTES // (1024 * 1024)}MB。") from exc
-            total_bytes += len(raw)
-            if total_bytes > 50 * 1024 * 1024:
-                raise ValueError("配图总大小不能超过 50MB。")
-            try:
-                normalized = normalize_raster_image(raw)
-            except InvalidImageError as exc:
-                raise ValueError(f"图片 {original_name} 不是安全的栅格图片。") from exc
-            validated.append((original_name, normalized))
-
-        mapping = {}
-        for original_name, normalized in validated:
-            filename = f"{uuid.uuid4().hex}{normalized.extension}"
-            filepath = os.path.join(UPLOAD_DIR, filename)
-            with open(filepath, "wb") as f:
-                f.write(normalized.data)
-            relative_path = f"/{UPLOAD_DIR_REL}/{filename}"
-            mapping[original_name] = relative_path
-            
-        return {
-            "status": "success",
-            "mapping": mapping
-        }
-    except (ValueError, OSError, Image.DecompressionBombError) as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"批量图片上传失败: {str(e)}"},
-            status_code=400
-        )
+upload_batch_images = upload_api.upload_batch_images  # 兼容 main.upload_batch_images 直调与 monkeypatch
 
 
 
 
 
 
-@app.post("/api/ai/parse-paper")
-def ai_parse_paper(
-    latex_content: str = Form(...),
-    paper_title: str = Form(""),
-    image_mapping_json: str = Form("{}"),
-    generate_answers: str = Form("false"),
-    source_format: str = Form("tex"),
-):
-    return document_pipeline.ai_parse_paper(
-        sys.modules[__name__],
-        latex_content=latex_content,
-        paper_title=paper_title,
-        image_mapping_json=image_mapping_json,
-        generate_answers=generate_answers,
-        source_format=source_format,
-    )
+ai_parse_paper = ai_tools_api.ai_parse_paper  # 兼容 main.ai_parse_paper 直调与 monkeypatch
 
 @app.get("/api/sources")
 def get_sources(db: Session=Depends(get_db)):
@@ -2101,20 +1247,7 @@ def promote_question_temp_assets(content: str, answer_markdown: str, image_paths
     return question_assets.promote_question_temp_assets(sys.modules[__name__], content, answer_markdown, image_paths_list, promotion_log=promotion_log, path_map=path_map)
 
 
-@app.post("/api/ai/manual-crop-pdf")
-def manual_crop_pdf(payload: dict):
-    """Crop locally, including retained projects whose runtime task expired."""
-    project_id = payload.get("project_id") if isinstance(payload, dict) else None
-    if project_id:
-        try:
-            if not DOCUMENT_PROJECTS:
-                raise DocumentProjectError("本地工程未启用。")
-            with DOCUMENT_PROJECTS.operation(project_id):
-                DOCUMENT_PROJECTS.touch(project_id)
-                return _manual_crop_pdf_impl(payload, project_id)
-        except DocumentProjectError as exc:
-            return JSONResponse({"status":"error", "message":str(exc)}, status_code=409)
-    return _manual_crop_pdf_impl(payload)
+manual_crop_pdf = ai_tools_api.manual_crop_pdf  # 兼容 main.manual_crop_pdf 直调与 monkeypatch
 
 
 def _manual_crop_pdf_impl(payload, project_id=None):
@@ -2218,83 +1351,7 @@ def _valid_pdf_split_model(value):
     return document_pipeline._valid_pdf_split_model(sys.modules[__name__], value)
 
 
-@app.post("/api/upload/pdf-task")
-def upload_pdf_task(
-    file: UploadFile = File(...),
-    generate_answers: str = Form("false"),
-    page_range: Optional[str] = Form(None),
-    pdf_strategy: str = Form("native_preferred"),
-    pdf_verify_suspicions: bool = Form(True),
-    client_request_id: str = Form(""),
-    paper_title: str = Form(""),
-    whole_page_ocr_dpi: int = Form(150),
-    pdf_mineru_figures: str = Form("system"),
-    pdf_ocr_engine: str = Form("existing"),
-    pdf_parse_model: str = Form(""),
-):
-    try:
-        from mathbank.mineru_api import mineru_api_token
-
-        client_request_id = _document_request_id(client_request_id)
-        if pdf_strategy not in PDF_STRATEGIES:
-            return JSONResponse(content={"status": "error", "message": "不支持的 PDF 解析策略。"}, status_code=400)
-        if (whole_page_ocr_dpi not in {150, 300} or pdf_mineru_figures not in PDF_MINERU_FIGURE_MODES
-                or pdf_ocr_engine not in PDF_OCR_ENGINES or not _valid_pdf_split_model(pdf_parse_model)):
-            raise HTTPException(status_code=400, detail="PDF 识图分辨率、配图方式、转录方式或拆题模型无效。")
-        if pdf_strategy != "layout_aware":
-            whole_page_ocr_dpi, pdf_mineru_figures, pdf_ocr_engine = 150, "system", "existing"
-        if (pdf_mineru_figures == "mineru" or pdf_ocr_engine == "mineru") and not mineru_api_token():
-            raise HTTPException(status_code=400, detail="请在 API 设置中填写 MinerU API Token。")
-        if pdf_parse_model and not resolve_text_provider(pdf_parse_model).api_key:
-            raise HTTPException(status_code=400, detail="所选拆题 API 尚未配置凭证，请检查 API 设置。")
-        generate_answers_bool = generate_answers.lower() in ("true", "1", "yes")
-        
-        # 验证文件扩展名
-        filename = file.filename or ""
-        if not filename.lower().endswith(".pdf"):
-            return JSONResponse(
-                content={"status": "error", "message": "上传文件格式不正确，必须为 .pdf 格式！"},
-                status_code=400
-            )
-            
-        # Incremental cap avoids loading an arbitrarily large multipart file.
-        try:
-            content = read_stream_limited(file.file, MAX_PDF_BYTES)
-        except UploadTooLargeError:
-            return JSONResponse(
-                content={"status": "error", "message": f"PDF 文件过大，请上传 {MAX_PDF_BYTES // (1024 * 1024)}MB 以内的试卷文件！"},
-                status_code=413
-            )
-        if not content.lstrip().startswith(b"%PDF-"):
-            return JSONResponse(
-                content={"status": "error", "message": "文件内容不是有效的 PDF 文档！"},
-                status_code=400,
-            )
-            
-        options = dict(
-            generate_answers=generate_answers_bool, page_range=page_range, pdf_strategy=pdf_strategy,
-            pdf_verify_suspicions=bool(pdf_verify_suspicions) if pdf_strategy == "layout_aware" else False,
-            paper_title=paper_title.strip())
-        visual_options = {}
-        if whole_page_ocr_dpi != 150:
-            visual_options["whole_page_ocr_dpi"] = whole_page_ocr_dpi
-        if pdf_mineru_figures != "system":
-            visual_options["pdf_mineru_figures"] = pdf_mineru_figures
-        if pdf_ocr_engine != "existing":
-            visual_options["pdf_ocr_engine"] = pdf_ocr_engine
-        if pdf_parse_model:
-            visual_options["pdf_parse_model"] = pdf_parse_model
-        options.update(visual_options)
-        worker = partial(run_pdf_parsing_task, **visual_options) if visual_options else run_pdf_parsing_task
-        return _queue_document_upload(content, filename, "pdf", client_request_id, options,
-            worker, (generate_answers_bool, page_range, pdf_strategy, options["pdf_verify_suspicions"]))
-    except HTTPException:
-        raise
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"创建 PDF 解析任务失败: {str(e)}"},
-            status_code=500
-        )
+upload_pdf_task = tasks_api.upload_pdf_task  # 兼容 main.upload_pdf_task 直调与 monkeypatch
 
 
 @serialize_asset_lifecycle
@@ -2321,137 +1378,16 @@ def run_docx_parsing_task(
     )
 
 
-@app.post("/api/upload/docx-task")
-def upload_docx_task(
-    file: UploadFile = File(...),
-    generate_answers: str = Form("false"),
-    docx_verify_suspicions: str = Form("true"),
-    client_request_id: str = Form(""),
-    paper_title: str = Form(""),
-):
-    try:
-        client_request_id = _document_request_id(client_request_id)
-        generate_answers_bool = generate_answers.lower() in ("true", "1", "yes")
-        
-        # 验证文件扩展名
-        filename = file.filename or ""
-        if not filename.lower().endswith(".docx"):
-            return JSONResponse(
-                content={"status": "error", "message": "上传文件格式不正确，必须为 .docx 格式！"},
-                status_code=400
-            )
-            
-        try:
-            content = read_stream_limited(file.file, MAX_PDF_BYTES)
-        except UploadTooLargeError:
-            return JSONResponse(
-                content={"status": "error", "message": f"Word 文件过大，请上传 {MAX_PDF_BYTES // (1024 * 1024)}MB 以内的试卷文件！"},
-                status_code=413
-            )
-        if len(content) < 4 or content[:4] != b"PK\x03\x04":
-            return JSONResponse(
-                content={"status": "error", "message": "文件内容不是有效的 Word DOCX 压缩包！"},
-                status_code=400,
-            )
-            
-        options = dict(
-            generate_answers=generate_answers_bool,
-            docx_verify_suspicions=docx_verify_suspicions.lower() in ("true", "1", "yes"),
-            paper_title=paper_title.strip())
-        return _queue_document_upload(content, filename, "docx", client_request_id, options,
-            run_docx_parsing_task, (generate_answers_bool, options["docx_verify_suspicions"]))
-    except HTTPException:
-        raise
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"创建 Word 解析任务失败: {str(e)}"},
-            status_code=500
-        )
+upload_docx_task = tasks_api.upload_docx_task  # 兼容 main.upload_docx_task 直调与 monkeypatch
 
 
-@app.get("/api/tasks/by-request/{client_request_id}/status")
-def get_document_task_by_request(client_request_id: str):
-    request_id = _document_request_id(client_request_id)
-    if not request_id:
-        raise HTTPException(status_code=400, detail="缺少文档请求标识。")
-    with DOCUMENT_TASKS._lock:
-        task_id = next((key for key, record in DOCUMENT_TASKS._records.items()
-                        if record.state.get("client_request_id") == request_id), None)
-    task = DOCUMENT_TASKS.snapshot(task_id) if task_id else None
-    if task is not None:
-        return _document_status(task_id, task)
-    if DOCUMENT_TASKS.request_cancelled(request_id):
-        return {"status": "cancelled", "client_request_id": request_id, "can_resume": False}
-    raise HTTPException(status_code=404, detail="尚未找到本次上传任务，请稍后重新连接。")
+get_document_task_by_request = tasks_api.get_document_task_by_request  # 兼容 main.get_document_task_by_request 直调与 monkeypatch
 
 
-@app.post("/api/tasks/cancel-by-request")
-def cancel_document_task_by_request(payload: dict):
-    request_id = _document_request_id(payload.get("client_request_id"))
-    if not request_id:
-        raise HTTPException(status_code=400, detail="缺少文档请求标识。")
-    records = DOCUMENT_TASKS.cancel_by_request(request_id, document_type=payload.get("document_type"))
-    if any(record and record.get("status") in {"completed", "error"} for record in records):
-        return {"status": "success", "cancelled": False, "task_status": records[0]["status"],
-                "task_id": records[0].get("task_id")}
-    return {"status": "success", "cancelled": bool(records), "cancellation_pending": not bool(records)}
+cancel_document_task_by_request = tasks_api.cancel_document_task_by_request  # 兼容 main.cancel_document_task_by_request 直调与 monkeypatch
 
 
-@app.post("/api/tasks/{task_id}/resume")
-def resume_document_task(task_id: str):
-    task = DOCUMENT_TASKS.snapshot(task_id)
-    if not task or not task.get("document_input"):
-        raise HTTPException(status_code=404, detail="没有可继续处理的原文档。")
-    pdf_partial_resume = _can_resume_cloud_pdf_partial(task_id, task)
-    split_retry = task.get("pdf_split_resume_state") if _can_retry_pdf_split(task_id, task) else None
-    if task.get("status") not in {"error", "interrupted"} and not pdf_partial_resume:
-        raise HTTPException(status_code=409, detail="该任务当前不能继续处理。")
-    if PDF_CLOUD_ONLY and task.get("document_type") == "pdf" and not (pdf_partial_resume or split_retry):
-        raise HTTPException(status_code=409, detail="PDF 已恢复原版处理流程，请重新上传试卷。")
-    source = task["document_input"]
-    content = _read_document_source(task_id, task)
-    if source.get("curriculum_sha256") != _document_curriculum_sha256():
-        raise HTTPException(status_code=409, detail="教材目录已变化，请保留原结果与原文件，重新上传后按当前教材分类。")
-    options = source.get("options")
-    option_names = ({"generate_answers", "page_range", "pdf_strategy", "pdf_verify_suspicions", "paper_title"}
-                    if source.get("document_type") == "pdf" else
-                    {"generate_answers", "docx_verify_suspicions", "paper_title"})
-    optional = PDF_OPTIONAL_SETTINGS if source.get("document_type") == "pdf" else frozenset()
-    if (source.get("document_type") not in {"pdf", "docx"} or not isinstance(options, dict)
-            or set(options) - optional != option_names or not isinstance(source.get("filename"), str)):
-        raise HTTPException(status_code=409, detail="原文档解析设置不完整，请重新上传。")
-    if (type(options.get("generate_answers")) is not bool or not isinstance(options.get("paper_title"), str)
-            or (source["document_type"] == "pdf" and (
-                type(options.get("pdf_verify_suspicions")) is not bool
-                or options.get("pdf_strategy") not in PDF_STRATEGIES
-                or type(options.get("whole_page_ocr_dpi", 150)) is not int
-                or options.get("whole_page_ocr_dpi", 150) not in {150, 300}
-                or options.get("pdf_mineru_figures", "system") not in PDF_MINERU_FIGURE_MODES
-                or options.get("pdf_ocr_engine", "existing") not in PDF_OCR_ENGINES
-                or not _valid_pdf_split_model(options.get("pdf_parse_model", ""))
-                or (options.get("page_range") is not None and not isinstance(options["page_range"], str))))
-            or (source["document_type"] == "docx" and type(options.get("docx_verify_suspicions")) is not bool)):
-        raise HTTPException(status_code=409, detail="原文档解析设置无效，请重新上传。")
-    options = dict(options)
-    options.pop("paper_title", None)
-    function = run_pdf_parsing_task if source["document_type"] == "pdf" else run_docx_parsing_task
-    checkpoint = (task.get("pdf_resume_state") if source["document_type"] == "pdf"
-                  else task.get("docx_resume_state") or task.get("docx_source_cache"))
-    if split_retry:
-        options["split_retry"] = split_retry
-    try:
-        if pdf_partial_resume:
-            _restart_cloud_pdf_partial(task_id)
-        else:
-            DOCUMENT_TASKS.restart(task_id)
-        DOCUMENT_TASKS.submit(task_id, function, task_id, content, source["filename"],
-                              **options, resume_state=checkpoint)
-    except TaskQueueFull as exc:
-        DOCUMENT_TASKS.fail(task_id, str(exc))
-        raise HTTPException(status_code=429, detail=str(exc))
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    return {"status": "success", "task_id": task_id}
+resume_document_task = tasks_api.resume_document_task  # 兼容 main.resume_document_task 直调与 monkeypatch
 
 
 
@@ -2482,113 +1418,19 @@ def _read_document_source(task_id, task):
     return document_pipeline._read_document_source(sys.modules[__name__], task_id, task)
 
 
-@app.get("/api/tasks/{task_id}/source")
-def download_document_source(task_id: str):
-    from urllib.parse import quote
-    task = DOCUMENT_TASKS.snapshot(task_id)
-    if not task or not task.get("document_input"):
-        raise HTTPException(status_code=404, detail="没有可下载的原文档。")
-    content = _read_document_source(task_id, task)
-    source = task["document_input"]
-    filename = str(source.get("filename") or ("原文档.pdf" if source.get("document_type") == "pdf" else "原文档.docx"))
-    filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    media_type = ("application/pdf" if source.get("document_type") == "pdf"
-                  else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    return Response(content=content, media_type=media_type,
-                    headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename, safe="")})
+download_document_source = tasks_api.download_document_source  # 兼容 main.download_document_source 直调与 monkeypatch
 
 
-@app.get("/api/tasks/{task_id}/status")
-def get_pdf_task_status(task_id: str, include_pdf_preview: bool = True):
-    task = DOCUMENT_TASKS.snapshot(task_id)
-    if not task:
-        return JSONResponse(
-            content={"status": "error", "message": "未找到对应的任务 ID！"},
-            status_code=404
-        )
-    if not include_pdf_preview and task.get("status") == "source_verification" and task.get("pdf_review_preview"):
-        task.pop("data", None)
-    return _document_status(task_id, task)
+get_pdf_task_status = tasks_api.get_pdf_task_status  # 兼容 main.get_pdf_task_status 直调与 monkeypatch
 
 
-@app.post("/api/tasks/{task_id}/retain")
-def retain_document_task(task_id: str):
-    if DOCUMENT_TASKS.retain(task_id):
-        return {"status": "success"}
-    raise HTTPException(status_code=404, detail="任务已过期或不可续期；已生成图片仍可通过原地址恢复。")
+retain_document_task = tasks_api.retain_document_task  # 兼容 main.retain_document_task 直调与 monkeypatch
 
 
-@app.post("/api/tasks/{task_id}/cancel")
-def cancel_pdf_task(task_id: str):
-    current = DOCUMENT_TASKS.snapshot(task_id)
-    if current is None:
-        return JSONResponse(
-            content={"status": "error", "message": "未找到对应的任务 ID！"},
-            status_code=404
-        )
-
-    current_status = current.get("status")
-    if current_status in {"completed", "error"}:
-        # Never delete assets belonging to a task that already produced a
-        # result.  The previous behavior reported success and could remove
-        # completed PDF crop files after a late ESC/click.
-        return JSONResponse(
-            content={
-                "status": "error",
-                "message": "任务已结束，无法再中止。",
-                "task_status": current_status,
-            },
-            status_code=409,
-        )
-    if current_status == "cancelled":
-        return {
-            "status": "success",
-            "message": "任务已中止。",
-            "task_status": "cancelled",
-        }
-
-    task = DOCUMENT_TASKS.cancel(task_id)
-    if task is None:  # Defensive race guard; records are not normally removed here.
-        return JSONResponse(
-            content={"status": "error", "message": "未找到对应的任务 ID！"},
-            status_code=404,
-        )
-    if task.get("status") != "cancelled":
-        # The worker may have completed between the snapshot above and the
-        # atomic cancel call.  Never delete assets from that completed result.
-        return JSONResponse(
-            content={
-                "status": "error",
-                "message": "任务已结束，无法再中止。",
-                "task_status": task.get("status"),
-            },
-            status_code=409,
-        )
-    if task.get("pdf_review_preview") and task.get("data"):
-        return {"status": "success", "message": "已停止核验，当前题卡及原页仍可校对。",
-                "task_status": "cancelled"}
-    removed = _delete_task_temp_assets(list(task.get("temp_assets", [])))
-    return {
-        "status": "success",
-        "message": f"任务已成功中止，已清理 {removed} 个临时资产",
-        "task_status": "cancelled",
-    }
+cancel_pdf_task = tasks_api.cancel_pdf_task  # 兼容 main.cancel_pdf_task 直调与 monkeypatch
 
 
-@app.post("/api/ai/clear-temp-crops")
-def clear_temp_crops(payload: dict):
-    """物理删除传递来的未入库临时裁剪图片路径"""
-    try:
-        paths = payload.get("paths", [])
-        if not isinstance(paths, list):
-            raise ValueError("paths 必须是数组。")
-        removed_count = _delete_task_temp_assets(paths)
-        return {"status": "success", "message": f"成功物理清除 {removed_count} 张废弃插图图片。"}
-    except Exception as e:
-        return JSONResponse(
-            content={"status": "error", "message": f"清理临时插图出错: {str(e)}"},
-            status_code=500
-        )
+clear_temp_crops = ai_tools_api.clear_temp_crops  # 兼容 main.clear_temp_crops 直调与 monkeypatch
 
 
 # ----------------- Paper Generation API Endpoints -----------------
