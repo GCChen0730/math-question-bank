@@ -32,7 +32,14 @@ def read_editor_source():
 
 
 def paper_files():
-    return [STATIC_JS_DIR / "paper-utils.js", STATIC_JS_DIR / "paper.js"]
+    return [
+        STATIC_JS_DIR / "paper-utils.js",
+        STATIC_JS_DIR / "paper.js",
+        STATIC_JS_DIR / "paper-02-filter.js",
+        STATIC_JS_DIR / "paper-03-stream.js",
+        STATIC_JS_DIR / "paper-04-a4.js",
+        STATIC_JS_DIR / "paper-05-export.js",
+    ]
 
 
 def read_paper_utils_source():
@@ -41,4 +48,4 @@ def read_paper_utils_source():
 
 def read_paper_source():
     return (read_paper_utils_source() + "\n// PAPER_UTILS_END\n"
-            + _read(STATIC_JS_DIR / "paper.js"))
+            + "\n".join(_read(path) for path in paper_files()[1:]))
