@@ -1,4 +1,5 @@
 """First-pass page fragments with one immutable copy of each source text.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 The model supplies local roles and page-edge hints, never final database rows.
 Ranges, hashes and block IDs are derived here. They prove source association,

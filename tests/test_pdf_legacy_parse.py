@@ -22,6 +22,11 @@ _fixture=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(_fixtur
 CURRICULUM,PROVIDER=_fixture.CURRICULUM,_fixture.PROVIDER
 
 
+pytestmark = pytest.mark.skip(
+    reason="协议已停用（阶段 2）：pdf_legacy_parse.execute_legacy_pdf_parse 执行入口已封存；"
+    "只读/回放覆盖见 tests/test_pdf_protocol_retirement.py")
+
+
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
     monkeypatch.setattr(requests.sessions.Session,'request',lambda *_a,**_kw:pytest.fail('No real model calls'))

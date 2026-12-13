@@ -1,4 +1,5 @@
 """Pure, source-referencing PDF splitting; transcript integrity is not PDF truth.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 There is no transport, persistence or automatic whole-document fallback here.
 The durable plan contains exact source offsets. Model replies may select those

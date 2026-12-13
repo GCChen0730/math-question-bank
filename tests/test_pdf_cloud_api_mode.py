@@ -17,6 +17,11 @@ from mathbank.pdf_full_context_split import full_context_pdf_split_eligibility
 from mathbank.prompts import build_pdf_parse_system_prompt
 
 
+pytestmark = pytest.mark.skip(
+    reason="协议已停用（阶段 2）：execute_legacy_pdf_parse / run_project_legacy_parse 执行入口已封存；"
+           "只读/回放覆盖见 tests/test_pdf_protocol_retirement.py")
+
+
 WORKFLOW = "cloud-api-full-body.v1"
 CURRICULUM = {"必修一": {"3. 函数的概念与性质": []}}
 PROVIDER = resolve_text_provider("SILICONFLOW/Qwen/test-model",

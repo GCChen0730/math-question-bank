@@ -14,6 +14,11 @@ from mathbank.pdf_local_structure import PdfLocalStructureError
 from mathbank.task_manager import TaskCancelled
 
 
+pytestmark = pytest.mark.skip(
+    reason="协议已停用（阶段 2）：document_project_pipeline.parse_project_pdf 执行入口已封存；"
+    "只读/回放覆盖见 tests/test_pdf_protocol_retirement.py")
+
+
 TREE = {"必修一": {"3. 函数": []}}
 PROVIDER = resolve_text_provider("deepseek-flash", {"DEEPSEEK_API_KEY": "fake-offline-key"})
 

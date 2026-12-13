@@ -1,4 +1,5 @@
 """Create editable cards by exact source ranges, without a second text model.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 Original source is retained. Known headings, page furniture and number prefixes
 have explicit removal receipts. Ambiguity remains a local review/unassigned

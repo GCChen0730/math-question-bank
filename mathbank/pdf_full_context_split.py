@@ -1,4 +1,5 @@
 """Reduce output size with two original-parser scopes sharing the entire PDF.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 The local census only restricts which original question numbers a request may
 return. It never cuts source text, assembles question bodies, or claims that a
@@ -162,6 +163,7 @@ def request_full_context_pdf_split(source, *, locked_source, provider, parse_ful
     Scoped output is provisional until the caller runs its existing whole-PDF
     source reconciliation, answer protection and asset checks.
     """
+    raise RuntimeError("protocol retired: pdf_full_context_split.request_full_context_pdf_split")
     check_cancelled()
     plan = full_context_pdf_split_eligibility(source)
     if (plan is None or not isinstance(locked_source, str)

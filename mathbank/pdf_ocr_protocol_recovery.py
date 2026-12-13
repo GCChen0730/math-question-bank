@@ -1,4 +1,5 @@
 """Read-only recovery of one narrowly compatible archived OCR protocol.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 This does not send a request, create a transcription witness, accept a source,
 or rewrite an archived attempt. The returned pages are manual-review working

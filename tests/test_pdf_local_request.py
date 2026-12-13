@@ -26,6 +26,17 @@ def offline(monkeypatch):
     monkeypatch.setattr('mathbank.pdf_vision_request.PDF_VISION_RETRY_DELAY_SECONDS', 0)
 
 
+_READ_ONLY_TESTS = {"test_public_cache_validator_retains_classification_review_and_audit_fields"}
+
+
+@pytest.fixture(autouse=True)
+def _retirement_skip(request):
+    if request.node.name not in _READ_ONLY_TESTS:
+        pytest.skip(
+            "协议已停用（阶段 2）：pdf_local_request.request_pdf_local_structure 执行入口已封存；"
+            "只读/回放覆盖见 tests/test_pdf_protocol_retirement.py")
+
+
 class Response:
     headers = {}
     def __init__(self, value=None, *, status=200, finish='stop', done=True):

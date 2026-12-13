@@ -1,4 +1,5 @@
 """Two bounded PDF hybrid requests over already certified dependency closures.
+状态: 已停用（只读回放），执行入口已封存（阶段 2）
 
 This is a scheduler for the existing hybrid prompt/adopter, not a new source
 parser.  It never infers question boundaries, changes a group's route, or
@@ -191,6 +192,7 @@ def request_pdf_parallel_split(
     The fallback retains its original request budget and is called only before
     this scheduler has sent any POST. No private plan is serialized as proof.
     """
+    raise RuntimeError("protocol retired: pdf_split_parallel.request_pdf_parallel_split")
     if type(max_posts) is not int or max_posts not in (2, 3):
         raise ValueError("并发拆题总请求预算仅支持2或3次。")
     if type(min_split_characters) is not int or min_split_characters < 0:
