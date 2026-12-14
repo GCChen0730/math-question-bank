@@ -1489,6 +1489,20 @@ def test_dashboard_workspace_reuses_read_only_metrics_and_existing_workflows():
     assert "classList.remove('init-ws-dashboard', 'init-ws-paper')" in workspace_source
 
 
+def test_dashboard_primary_actions_above_metrics_and_independent_recent_panels():
+    source = _read(INDEX_PATH).split('<!-- Workspace 0:', 1)[1].split('<!-- End of Teaching', 1)[0]
+    left, right = source.split('<aside class="dashboard-side-column"', 1)
+    assert left.index('dashboardQuickTitle') < left.index('dashboardOverviewTitle')
+    assert left.count('<article class="dashboard-stat-card ') == 4
+    assert 'openStatsModal()' in left
+    panels = re.findall(r'<details class="dashboard-([a-z]+)-panel" open>(.*?)</details>', right, re.S)
+    assert [name for name, _ in panels] == ['activity', 'task']
+    for (_, body), target in zip(panels, ['dashboardActivityList', 'dashboardTaskList']):
+        title, content = body.split('</summary>')
+        assert '<summary>' in title and '<button' not in title and target in content
+    assert 'openSavedPapersModal()' in panels[1][1]
+
+
 def test_dashboard_monthly_counts_follow_backend_beijing_dates():
     import os
 

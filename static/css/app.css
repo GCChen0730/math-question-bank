@@ -5376,23 +5376,19 @@ button[aria-disabled="true"]:hover,
 
 .dashboard-stat-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 3px solid var(--action-ink);
-    border-bottom: 1px solid var(--workspace-border);
-    background: var(--workspace-surface);
-    padding-inline: clamp(12px, 1.8vw, 24px);
-    margin-bottom: clamp(1.25rem, 2.2vw, 2rem);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--workspace-border);
 }
 .dashboard-stat-card {
     min-width: 0;
     display: grid;
     align-content: start;
-    gap: 0.22rem;
-    margin-block: 1.05rem;
-    padding-inline: clamp(0.75rem, 1.5vw, 1.5rem);
-    border-inline-start: 1px solid var(--workspace-border);
+    gap: 5px;
+    padding: 18px 0;
 }
-.dashboard-stat-card:first-child { border: 0; padding-inline-start: 0; }
+.dashboard-stat-card:nth-child(odd) { padding-right: 12px; }
+.dashboard-stat-card:nth-child(even) { padding-left: clamp(12px, 2vw, 28px); border-left: 1px solid var(--workspace-border); }
+.dashboard-stat-card:nth-child(n+3) { border-top: 1px solid var(--workspace-border); padding-bottom: 0; }
 .dashboard-stat-label { font-size: 0.875rem; font-weight: 650; }
 .dashboard-stat-card strong {
     color: var(--text-primary);
@@ -5412,12 +5408,55 @@ button[aria-disabled="true"]:hover,
 }
 .dashboard-main-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.65fr) minmax(15rem, 1fr);
-    gap: clamp(1.5rem, 3vw, 3rem);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    --dashboard-gap: clamp(16px, 1.6vw, 24px);
+    gap: var(--dashboard-gap);
     align-items: start;
 }
-.dashboard-task-panel, .dashboard-side-column { min-width: 0; }
-.dashboard-side-column { display: grid; gap: 1.8rem; }
+.dashboard-primary-column, .dashboard-side-column {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--dashboard-gap);
+}
+.dashboard-main-grid :is(.dashboard-quick-panel, .dashboard-overview-panel, details) {
+    min-width: 0;
+    padding: clamp(16px, 1.6vw, 24px);
+    border: 1px solid var(--workspace-border);
+    border-radius: var(--workspace-radius);
+    background: var(--workspace-surface);
+}
+.dashboard-main-grid .dashboard-quick-panel { border-top: 3px solid var(--action-ink); }
+.dashboard-main-grid .dashboard-side-column details { padding-block: 8px; }
+.dashboard-side-column summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    gap: 12px;
+    list-style: none;
+    cursor: pointer;
+    border-radius: var(--control-radius);
+}
+.dashboard-side-column summary::-webkit-details-marker { display: none; }
+.dashboard-side-column summary h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+.dashboard-side-column summary i, .dashboard-side-column summary:hover { color: var(--action-ink); }
+.dashboard-side-column summary::after {
+    content: '';
+    width: 9px;
+    height: 9px;
+    margin-right: 6px;
+    border: solid var(--text-secondary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.dashboard-side-column details[open] > summary::after { transform: rotate(225deg); }
+@media (prefers-reduced-motion: no-preference) {
+    .dashboard-side-column summary::after { transition: transform 160ms ease; }
+}
+.dashboard-side-column .ui-state { min-height: 0; padding: 20px 8px; }
+.dashboard-task-panel .dashboard-link-action { display: block; margin-left: auto; }
+.dashboard-overview-panel .dashboard-panel-heading { margin-bottom: 6px; }
 .dashboard-panel-heading, .dashboard-task-card-heading, .dashboard-activity-item {
     display: flex;
     align-items: center;
@@ -5438,7 +5477,7 @@ button[aria-disabled="true"]:hover,
 .dashboard-task-card, .dashboard-quick-actions button, .dashboard-activity-item {
     border-bottom: 1px solid var(--workspace-border);
 }
-.dashboard-task-card { padding-block: 1.25rem; }
+.dashboard-task-card { padding-block: 0.85rem; }
 .dashboard-task-card-heading > div, .dashboard-activity-item > div { min-width: 0; }
 .dashboard-task-card-heading strong, .dashboard-activity-item strong {
     display: block;
@@ -5477,7 +5516,7 @@ button[aria-disabled="true"]:hover,
     font-size: 0.94rem;
     font-weight: 600;
 }
-.dashboard-quick-actions i { order: 1; color: var(--action-ink); }
+.dashboard-quick-actions i { color: var(--action-ink); }
 .dashboard-task-resume:hover, .dashboard-quick-actions button:hover { background: var(--surface-hover); }
 .dashboard-activity-item { gap: 0.8rem; padding-block: 0.7rem; }
 .dashboard-activity-icon { flex: 0 0 1.1rem; text-align: center; color: var(--action-ink); }
@@ -5494,12 +5533,9 @@ button[aria-disabled="true"]:hover,
 }
 @media (max-width: 768px) {
     .dashboard-shell { padding: 1.35rem 1rem 2rem; }
-    .dashboard-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .dashboard-stat-card { margin: 0; padding: 0.75rem; }
-    .dashboard-stat-card:nth-child(odd) { padding-inline-start: 0; border-inline-start: 0; }
-    .dashboard-stat-card:nth-child(n+3) { border-top: 1px solid var(--workspace-border); }
-    .dashboard-main-grid { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
-    .dashboard-task-card { padding-block: 0.85rem; }
+    .dashboard-stat-card { padding-block: 12px; }
+    .dashboard-main-grid { grid-template-columns: minmax(0, 1fr); --dashboard-gap: 14px; }
+    .dashboard-side-column summary h2 { font-size: 17px; }
     .dashboard-task-card-heading { gap: 0.65rem; }
     .dashboard-task-card-heading strong { font-size: 0.94rem; }
 }
@@ -6477,15 +6513,8 @@ html.dark .glass-tab-item.active {
 @media screen {
     .dark :is(.text-brand-500, .text-brand-600, .text-brand-700):not(.a4-paper-sheet *) { color: var(--action-ink); }
     .dashboard-heading h1 { font-size: clamp(24px, 2.5vw, 36px); }
-    .dashboard-stat-grid { border-radius: 0 0 12px 12px; }
-    .dashboard-stat-card strong { font-size: clamp(32px, 3.8vw, 54px); }
+    .dashboard-stat-card strong { font-size: clamp(30px, 3vw, 42px); }
     .dashboard-stat-label { color: var(--text-secondary); }
-    .dashboard-main-grid { gap: clamp(16px, 2vw, 28px); }
-    .dashboard-task-panel, .dashboard-quick-panel, .dashboard-activity-panel {
-        padding: clamp(16px, 1.7vw, 24px); border-radius: var(--workspace-radius);
-        border: 1px solid var(--workspace-border); background: var(--workspace-surface);
-    }
-    .dashboard-side-column { gap: 16px; }
     .dashboard-panel-heading h2 { font-size: 19px; }
     .dashboard-task-list, .dashboard-quick-actions, .dashboard-activity-list { border-color: var(--workspace-border); }
     .dashboard-task-list > :last-child, .dashboard-quick-actions button:last-child, .dashboard-activity-list > :last-child { border-bottom: none; }
@@ -6495,7 +6524,6 @@ html.dark .glass-tab-item.active {
     .dashboard-quick-actions button:hover, .dashboard-task-resume:hover { background: var(--accent-soft); color: var(--action-ink); }
     .dashboard-activity-item strong { line-height: 1.5; }
     .dashboard-activity-icon { align-self: flex-start; padding-top: 3px; }
-    .dashboard-task-panel .ui-state-empty { padding-inline: 10px; }
     .dashboard-shell .ui-state-empty .ui-state-action, #paperQuestionStream .paper-cart-action:not(.is-selected),
     .saved-paper-card .saved-paper-load-action, #paperCanvasSection button[onclick="savePaperToDb()"] {
         background: var(--action-fill); border-color: var(--action-fill); color: var(--action-on-fill);
@@ -6534,11 +6562,9 @@ html.dark .glass-tab-item.active {
         .dashboard-heading h1 { font-size: 22px; }
         .dashboard-stat-card strong { font-size: clamp(26px, 7.4vw, 36px); }
         .dashboard-stat-card small { overflow-wrap: anywhere; }
-        .dashboard-main-grid { gap: 14px; }
         .dashboard-panel-heading { gap: 6px; flex-wrap: wrap; }
         .dashboard-panel-heading h2 { font-size: 17px; }
         .dashboard-panel-heading > div { flex: 1 1 140px; }
-        .dashboard-task-panel, .dashboard-quick-panel, .dashboard-activity-panel { padding: 14px; }
         .dashboard-heading p, .dashboard-panel-heading p { font-size: 13px; }
         .dashboard-header #teacherSetupOpen { width: 100%; }
         .saved-paper-card .saved-paper-card-actions button { padding-inline: 8px; }

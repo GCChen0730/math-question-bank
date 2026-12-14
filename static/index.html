@@ -284,53 +284,13 @@
                     </button>
                 </header>
 
-                <section class="dashboard-stat-grid" aria-label="题库概览">
-                    <article class="dashboard-stat-card dashboard-stat-card-primary">
-                        <span class="dashboard-stat-label">题库总量</span>
-                        <strong id="dashboardQuestionTotal">--</strong>
-                        <small id="dashboardQuestionTotalMeta">正在读取题库</small>
-                    </article>
-                    <article class="dashboard-stat-card dashboard-stat-card-warning">
-                        <span class="dashboard-stat-label">易错题</span>
-                        <strong id="dashboardReviewCount">--</strong>
-                        <small id="dashboardReviewMeta">按题库统计更新</small>
-                    </article>
-                    <article class="dashboard-stat-card dashboard-stat-card-blue">
-                        <span class="dashboard-stat-label">已保存试卷</span>
-                        <strong id="dashboardPaperCount">--</strong>
-                        <small id="dashboardPaperMeta">可从试卷记录继续编排</small>
-                    </article>
-                    <article class="dashboard-stat-card dashboard-stat-card-success">
-                        <span class="dashboard-stat-label">本月新增</span>
-                        <strong id="dashboardMonthAdditions">--</strong>
-                        <small id="dashboardMonthMeta">正在读取本月数据</small>
-                    </article>
-                </section>
-
                 <div class="dashboard-main-grid">
-                    <section class="dashboard-task-panel" aria-labelledby="dashboardTasksTitle">
-                        <div class="dashboard-panel-heading">
-                            <div>
-                                <h2 id="dashboardTasksTitle">最近保存的试卷</h2>
-                                <p>继续编排动态卷，或查看已归档的试卷。</p>
-                            </div>
-                            <button type="button" class="dashboard-link-action" onclick="openSavedPapersModal()">查看全部 <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
-                        </div>
-                        <div id="dashboardTaskList" class="dashboard-task-list">
-                            <div class="ui-state ui-state-loading" role="status" aria-live="polite">
-                                <span class="ui-state-icon" aria-hidden="true"><i class="fa-solid fa-spinner fa-spin"></i></span>
-                                <strong class="ui-state-title">正在整理最近任务</strong>
-                                <span class="ui-state-description">题库和试卷记录加载完成后会显示在这里。</span>
-                            </div>
-                        </div>
-                    </section>
-
-                    <aside class="dashboard-side-column" aria-label="工作台快捷入口和最近动态">
+                    <div class="dashboard-primary-column">
                         <section class="dashboard-quick-panel" aria-labelledby="dashboardQuickTitle">
                             <div class="dashboard-panel-heading">
                                 <div>
                                     <h2 id="dashboardQuickTitle">快速开始</h2>
-                                    <p>选择今天的备课任务</p>
+                                    <p>选择今天的备课任务。</p>
                                 </div>
                             </div>
                             <div class="dashboard-quick-actions">
@@ -340,20 +300,56 @@
                             </div>
                         </section>
 
-                        <section class="dashboard-activity-panel" aria-labelledby="dashboardActivityTitle">
+                        <section class="dashboard-overview-panel" aria-labelledby="dashboardOverviewTitle">
                             <div class="dashboard-panel-heading">
-                                <div>
-                                    <h2 id="dashboardActivityTitle">最近动态</h2>
-                                    <p>题库与试卷记录的最新变化</p>
-                                </div>
+                                <h2 id="dashboardOverviewTitle">题库概览</h2>
+                                <button type="button" class="dashboard-link-action" onclick="openStatsModal()">详细统计 <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
                             </div>
+                            <div class="dashboard-stat-grid">
+                                <article class="dashboard-stat-card dashboard-stat-card-primary">
+                                    <span class="dashboard-stat-label">题库总量</span>
+                                    <strong id="dashboardQuestionTotal">--</strong>
+                                    <small id="dashboardQuestionTotalMeta">正在读取题库</small>
+                                </article>
+                                <article class="dashboard-stat-card dashboard-stat-card-warning">
+                                    <span class="dashboard-stat-label">易错题</span>
+                                    <strong id="dashboardReviewCount">--</strong>
+                                    <small id="dashboardReviewMeta">按题库统计更新</small>
+                                </article>
+                                <article class="dashboard-stat-card dashboard-stat-card-blue">
+                                    <span class="dashboard-stat-label">已保存试卷</span>
+                                    <strong id="dashboardPaperCount">--</strong>
+                                    <small id="dashboardPaperMeta">可从试卷记录继续编排</small>
+                                </article>
+                                <article class="dashboard-stat-card dashboard-stat-card-success">
+                                    <span class="dashboard-stat-label">本月新增</span>
+                                    <strong id="dashboardMonthAdditions">--</strong>
+                                    <small id="dashboardMonthMeta">正在读取本月数据</small>
+                                </article>
+                            </div>
+                        </section>
+                    </div>
+                    <aside class="dashboard-side-column" aria-label="最近动态和试卷">
+                        <details class="dashboard-activity-panel" open>
+                            <summary><h2 id="dashboardActivityTitle"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>最近动态</h2></summary>
                             <div id="dashboardActivityList" class="dashboard-activity-list">
                                 <div class="ui-state ui-state-loading" role="status" aria-live="polite">
                                     <span class="ui-state-icon" aria-hidden="true"><i class="fa-solid fa-spinner fa-spin"></i></span>
                                     <span class="ui-state-description">正在读取最近动态</span>
                                 </div>
                             </div>
-                        </section>
+                        </details>
+                        <details class="dashboard-task-panel" open>
+                            <summary><h2 id="dashboardTasksTitle"><i class="fa-regular fa-file-lines" aria-hidden="true"></i>最近保存的试卷</h2></summary>
+                            <div id="dashboardTaskList" class="dashboard-task-list">
+                                <div class="ui-state ui-state-loading" role="status" aria-live="polite">
+                                    <span class="ui-state-icon" aria-hidden="true"><i class="fa-solid fa-spinner fa-spin"></i></span>
+                                    <strong class="ui-state-title">正在整理最近任务</strong>
+                                    <span class="ui-state-description">题库和试卷记录加载完成后会显示在这里。</span>
+                                </div>
+                            </div>
+                            <button type="button" class="dashboard-link-action" onclick="openSavedPapersModal()">查看全部试卷 <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+                        </details>
                     </aside>
                 </div>
             </div>
