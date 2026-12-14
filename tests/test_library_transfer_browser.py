@@ -224,6 +224,7 @@ def test_sharing_settings_fit_and_preserve_unsaved_settings(browser, tmp_path, v
     assert browser.evaluate("document.getElementById('settingsDeepseekKey').value") == "未保存的接口设置"
     browser.command("scrollintoview", "#btn-settings-metadata")
     browser.command("click", "#btn-settings-metadata")
+    browser.command("click", "#settingsAdvancedMetadata > summary")
     metadata = '{"unsaved_sharing_test": true}'
     browser.command("fill", "#settingsMetadataJson", metadata)
     browser.command("scrollintoview", "#btn-settings-transfer")

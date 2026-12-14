@@ -1558,7 +1558,32 @@
         });
 
         // Settings Modal Controls
+        function describeSettingsBook(metadata, pending = false) {
+            const summary = document.getElementById('settingsBookSummary');
+            const presets = document.querySelectorAll('.settings-presets button');
+            let name = '自定义目录';
+            for (const button of presets) {
+                const selected = button.dataset.version === metadata?.curriculum_version;
+                button.setAttribute('aria-pressed', String(selected));
+                if (selected) name = button.textContent.trim();
+            }
+            const types = metadata?.question_types?.length || 0;
+            const levels = metadata?.difficulties?.length || 0;
+            summary.textContent = `${pending ? '待保存' : '当前'}：${name} · ${types} 种题型 · ${levels} 个难度等级`;
+        }
+
+        let settingsSession = 0;
+        let settingsReadController = null;
         function openSettingsModal() {
+            const session = ++settingsSession;
+            document.getElementById('settingsAdvancedMetadata').open = false;
+            document.getElementById('settingsRelay').open = false;
+            document.getElementById('settingsBookSummary').textContent = '正在读取教材…';
+            const metadataInput = document.getElementById('settingsMetadataJson');
+            metadataInput.oninput = () => {
+                try { describeSettingsBook(JSON.parse(metadataInput.value), true); }
+                catch (_) { document.getElementById('settingsBookSummary').textContent = '配置格式有误，请检查高级编辑中的内容。'; }
+            };
             if (window.switchSettingsTab) {
                 window.switchSettingsTab(libraryTransferBusy ? 'transfer' : 'api');
             }
@@ -1571,10 +1596,23 @@
                 indicatorDot.classList.remove('animate-pulse');
             }
             
-            // Prefill inputs with current active settings from backend
-            fetch('/api/settings')
-                .then(r => r.json())
-                .then(settings => {
+            const save = document.getElementById('btnSettingsSave');
+            const hint = document.getElementById('settingsFooterHint');
+            const panes = ['settings-tab-api', 'settings-tab-metadata'].map(id => document.getElementById(id));
+            save.disabled = true;
+            panes.forEach(pane => { pane.inert = true; });
+            hint.textContent = '正在读取设置…';
+            settingsReadController?.abort();
+            const controller = new AbortController();
+            settingsReadController = controller;
+            const timeout = setTimeout(() => controller.abort(), MathBankTimeouts.QUERY_MS);
+            const read = async url => {
+                const response = await fetch(url, {signal: controller.signal});
+                if (!response.ok) throw new Error();
+                return response.json();
+            };
+            const preferences = read('/api/settings').then(settings => {
+                    if (session !== settingsSession) return;
                     document.getElementById('settingsDeepseekKey').value = settings.deepseek_key || '';
                     document.getElementById('settingsSiliconflowKey').value = settings.siliconflow_key || '';
                     document.getElementById('settingsAliBailianKey').value = settings.ali_bailian_key || '';
@@ -1628,25 +1666,27 @@
                     const drawCfg = parseModelConfig(settings.prefer_draw_model, 'siliconflow', 'Qwen/Qwen3-VL-32B-Instruct');
                     document.getElementById('drawModelProvider').value = drawCfg.provider;
                     renderModelSelector('draw', drawCfg.provider, drawCfg.model);
-                })
-                .catch(err => {
-                    console.error('获取系统配置失败:', err);
                 });
+            const categories = read('/api/config/metadata').then(data => {
+                if (session !== settingsSession) return;
+                metadataInput.value = JSON.stringify(data, null, 2);
+                describeSettingsBook(data);
+            });
+            Promise.all([preferences, categories]).then(() => {
+                if (session !== settingsSession) return;
+                save.disabled = false;
+                panes.forEach(pane => { pane.inert = false; });
+                hint.textContent = '同时保存 AI 与教材设置';
+            }).catch(() => {
+                if (session !== settingsSession) return;
+                hint.textContent = '读取失败，请关闭后重新打开设置。';
+            }).finally(() => clearTimeout(timeout));
 
-            // 同时拉取最新的自定义维度配置 JSON 并填入，防止直接保存时由于未切换 Tab 导致值为空引发校验错误
-            fetch('/api/config/metadata')
-                .then(r => r.json())
-                .then(data => {
-                    document.getElementById('settingsMetadataJson').value = JSON.stringify(data, null, 2);
-                })
-                .catch(err => {
-                    console.error('获取元数据配置失败:', err);
-                });
-                
             refreshAiUsagePanel();
             modal.classList.remove('hidden');
             window.MathBankModal.open(modal, { onEscape: closeSettingsModal });
             setTimeout(() => {
+                if (session !== settingsSession) return;
                 modal.classList.remove('opacity-0');
                 modal.querySelector('div').classList.remove('scale-95');
                 modal.querySelector('div').classList.add('scale-100');
@@ -1727,6 +1767,9 @@
         }
 
         function closeSettingsModal() {
+            const session = ++settingsSession;
+            settingsReadController?.abort();
+            document.querySelectorAll('#settingsModal input[type=password]').forEach(input => { input.value = ''; });
             const modal = document.getElementById('settingsModal');
             window.MathBankModal.close(modal);
             document.body.classList.remove('modal-active');
@@ -1735,6 +1778,7 @@
             modal.querySelector('div').classList.remove('scale-100');
             modal.querySelector('div').classList.add('scale-95');
             setTimeout(() => {
+                if (session !== settingsSession) return;
                 modal.classList.add('hidden');
                 // 弹窗关闭后，如果状态灯是绿色的，恢复呼吸闪烁
                 const indicatorDot = document.querySelector('#apiStatusIndicator span.bg-green-500');
@@ -1818,6 +1862,7 @@
             e.preventDefault();
             // Enter in the sharing controls must not submit unrelated settings.
             if (activeSettingsTab === 'transfer') return;
+            if (activeSettingsTab === 'about' || document.getElementById('btnSettingsSave')?.disabled) return;
             const key = document.getElementById('settingsDeepseekKey').value;
             const siliconflowKey = document.getElementById('settingsSiliconflowKey').value;
             const aliBailianKey = document.getElementById('settingsAliBailianKey').value;
@@ -1922,7 +1967,10 @@
             try {
                 metaPayload = JSON.parse(metadataStr);
             } catch (err) {
-                showToast('元数据配置 JSON 格式错误，请检查括号与逗号！', 'error');
+                window.switchSettingsTab('metadata');
+                document.getElementById('settingsAdvancedMetadata').open = true;
+                document.getElementById('settingsMetadataJson').focus();
+                showToast('教材配置格式有误，请检查括号与逗号。', 'error');
                 return;
             }
 
@@ -2940,67 +2988,26 @@
         // Settings tab switcher
         let activeSettingsTab = 'api';
         window.switchSettingsTab = function(tabName) {
+            const names = ['api', 'metadata', 'transfer', 'about'];
+            if (!names.includes(tabName)) return;
             activeSettingsTab = tabName;
-            const btnApi = document.getElementById('btn-settings-api');
-            const btnMeta = document.getElementById('btn-settings-metadata');
-            const btnTransfer = document.getElementById('btn-settings-transfer');
-            const btnAbout = document.getElementById('btn-settings-about');
-            const tabApi = document.getElementById('settings-tab-api');
-            const tabMeta = document.getElementById('settings-tab-metadata');
-            const tabTransfer = document.getElementById('settings-tab-transfer');
-            const tabAbout = document.getElementById('settings-tab-about');
-            const btnSave = document.getElementById('btnSettingsSave');
-            
-            // Reset all buttons
-            [btnApi, btnMeta, btnTransfer, btnAbout].forEach(b => {
-                if (b) {
-                    b.classList.remove('border-brand-500', 'text-brand-600');
-                    b.classList.add('border-transparent', 'text-slate-500');
-                }
+            names.forEach(name => {
+                const current = tabName === name;
+                document.getElementById(`btn-settings-${name}`).setAttribute('aria-pressed', String(current));
+                document.getElementById(`settings-tab-${name}`).classList.toggle('hidden', !current);
             });
-            // Hide all tabs
-            [tabApi, tabMeta, tabTransfer, tabAbout].forEach(t => {
-                if (t) t.classList.add('hidden');
-            });
-            
-            if (tabName === 'api') {
-                if (btnApi) {
-                    btnApi.classList.add('border-brand-500', 'text-brand-600');
-                    btnApi.classList.remove('border-transparent', 'text-slate-500');
-                }
-                if (tabApi) tabApi.classList.remove('hidden');
-                if (btnSave) btnSave.classList.remove('hidden');
-            } else if (tabName === 'metadata') {
-                if (btnMeta) {
-                    btnMeta.classList.add('border-brand-500', 'text-brand-600');
-                    btnMeta.classList.remove('border-transparent', 'text-slate-500');
-                }
-                if (tabMeta) tabMeta.classList.remove('hidden');
-                if (btnSave) btnSave.classList.remove('hidden');
-                
-                // openSettingsModal already loads the initial value. Switching
-                // back from sharing must preserve unsaved metadata edits.
-            } else if (tabName === 'transfer') {
-                if (btnTransfer) {
-                    btnTransfer.classList.add('border-brand-500', 'text-brand-600');
-                    btnTransfer.classList.remove('border-transparent', 'text-slate-500');
-                }
-                if (tabTransfer) tabTransfer.classList.remove('hidden');
-                if (btnSave) btnSave.classList.add('hidden');
+            // The same controls remain mounted so switching never resets pending edits.
+            const editable = tabName === 'api' || tabName === 'metadata';
+            document.getElementById('btnSettingsSave').classList.toggle('hidden', !editable);
+            document.getElementById('settingsFooterHint').hidden = !editable;
+            document.getElementById('settingsScrollableBody').scrollTop = 0;
+            if (tabName === 'transfer') {
                 switchLibraryTransferPane(libraryTransferBusy || libraryTransferPane, false);
                 updateLibraryTransferControls();
                 populateLibraryExportLocations();
                 if (document.getElementById('libraryExportMoreFilters').open) prepareLibraryExportFilters();
                 if (!libraryExportSelection.ready && !libraryExportSelection.loading) loadLibraryExportPage();
             } else if (tabName === 'about') {
-                if (btnAbout) {
-                    btnAbout.classList.add('border-brand-500', 'text-brand-600');
-                    btnAbout.classList.remove('border-transparent', 'text-slate-500');
-                }
-                if (tabAbout) tabAbout.classList.remove('hidden');
-                if (btnSave) btnSave.classList.add('hidden');
-                
-                // Refresh update status in About tab
                 refreshAboutTabUpdateInfo();
             }
         };
@@ -3014,7 +3021,7 @@
                 showToast('不支持的教材大纲版本', 'error');
                 return;
             }
-            if (!confirm(`确认要将所有题型、难度和学段重置为默认的【${versionName}】配置模板吗？这不会修改您的数据库题目，但会替换下方编辑框的内容（需点击保存后生效）。`)) {
+            if (!confirm(`确认要将所有题型、难度和学段重置为默认的【${versionName}】配置模板吗？将替换当前编辑的配置，保存后才会切换教材并更新分类。`)) {
                 return;
             }
 
@@ -3029,7 +3036,9 @@
                     if (!data || !data.metadata || !data.metadata.curriculum) {
                         throw new Error('教材大纲预设响应格式错误');
                     }
-                    document.getElementById('settingsMetadataJson').value = JSON.stringify(data.metadata, null, 2);
+                    const editor = document.getElementById('settingsMetadataJson');
+                    editor.value = JSON.stringify(data.metadata, null, 2);
+                    editor.oninput?.();
                     showToast(`已加载默认【${data.name || versionName}】配置模板，请点击最下方的 [保存配置] 按钮进行保存并应用。`);
                 })
                 .catch(error => {

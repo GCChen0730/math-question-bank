@@ -6445,6 +6445,105 @@ html.dark .glass-tab-item.active {
 #appContentShell > header.glass-panel { background: var(--rail-surface) !important; }
 .dark body { background-image: none !important; }
 
+/* Settings: persistent navigation and actions, one scroll surface for the form. */
+#settingsModal .settings-sheet {
+    width: min(1080px, 96vw); height: min(816px, 92vh); height: min(816px, 92dvh);
+    padding: 0; border-radius: 18px; display: flex; flex-direction: column; overflow: hidden;
+    color: var(--text-primary); font-size: 14px; line-height: 1.55;
+}
+.settings-heading, .settings-footer, .settings-key-heading, .settings-about-brand {
+    display: flex; align-items: center; gap: 12px;
+}
+.settings-heading { justify-content: space-between; padding: 12px 22px 12px 28px; border-bottom: 1px solid var(--workspace-border); }
+#settingsModalTitle { font-size: 20px; font-weight: 700; }
+.settings-heading button { width: 44px; height: 44px; font-size: 19px; border-radius: 50%; }
+#settingsForm { display: grid; grid-template-columns: 172px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0; }
+#settingsForm .settings-nav {
+    grid-row: 1 / 3; display: flex; flex-direction: column; padding: 18px 12px; gap: 6px;
+    background: var(--rail-surface); border-right: 1px solid var(--workspace-border); overflow: auto;
+}
+#settingsForm .settings-nav button {
+    display: flex; align-items: center; min-height: 46px; gap: 11px; padding: 8px 14px;
+    border-radius: 9px; font-size: 14px; font-weight: 550; color: var(--text-secondary);
+}
+.settings-nav i { width: 18px; text-align: center; }
+.settings-heading button:hover, #settingsForm .settings-nav button:hover { background: var(--surface-hover); }
+#settingsForm .settings-nav button[aria-pressed=true] { color: var(--action-ink); font-weight: 700; background: rgba(var(--brand-500-rgb), .11); }
+#settingsScrollableBody { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px 30px; scroll-padding: 14px; }
+.settings-footer { grid-column: 2; justify-content: flex-end; border-top: 1px solid var(--workspace-border); padding: 12px 30px; }
+.settings-footer button, #settingsModal .settings-presets button { min-height: 44px; padding: 9px 18px; border-radius: 9px; font-size: 14px; font-weight: 600; }
+#settingsFooterHint { margin-right: auto; font-size: 13px; color: var(--text-secondary); }
+#settingsModal :is(.settings-block, .settings-fold, #aiUsagePanel, #settings-tab-about) h4 { font-size: 17px; color: var(--text-primary); font-weight: 700; }
+#settingsModal :is(.settings-block, .settings-fold, #aiUsagePanel, #settings-tab-about) p, #settingsModal .settings-privacy { font-size: 13px; color: var(--text-secondary); line-height: 1.65; overflow-wrap: anywhere; }
+.settings-block > p, .settings-fold > p { margin-top: 5px; }
+.settings-block + .settings-block, #settingsAdvancedMetadata { border-top: 1px solid var(--workspace-border); margin-top: 22px; padding-top: 22px; }
+.settings-keys, .settings-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px; }
+.settings-key-heading { justify-content: space-between; min-height: 44px; gap: 4px; }
+#settingsModal .settings-block label, #settingsAdvancedMetadata > label { font-size: 14px; color: var(--text-primary); font-weight: 600; }
+#settingsModal .settings-block a { color: var(--action-ink); font-size: 13px; line-height: 44px; white-space: nowrap; }
+.settings-block a:hover { text-decoration: underline; }
+#settingsModal .settings-block :is(input:not([type=checkbox]),select) {
+    min-width: 0; width: 100%; min-height: 44px; padding: 8px 12px; font-size: 14px; font-family: inherit;
+    color: var(--text-primary); border-radius: 8px; text-overflow: ellipsis;
+}
+#settingsModal .settings-block select { padding-right: 28px; }
+.settings-fold summary { color: var(--action-ink); cursor: pointer; font-weight: 600; line-height: 1.5; padding: 12px 0; }
+#settingsRelay { margin-top: 12px; padding-inline: 14px; border-radius: 9px; background: var(--workspace-surface-muted); }
+#settingsRelay[open] { padding-bottom: 16px; }
+.settings-relay-row :is(input, select) { display: block; margin-top: 6px; }
+.settings-models { margin-top: 12px; }
+.settings-model-row, .settings-quality { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 0; }
+.settings-model-inputs { display: grid; grid-template-columns: minmax(138px, 26%) minmax(0, 1fr); gap: 12px; }
+.settings-model-inputs button { min-width: 44px; min-height: 44px; border-radius: 8px; color: var(--text-secondary); background: var(--workspace-surface-muted); border: 1px solid var(--workspace-border); }
+.settings-model-inputs button:hover { color: var(--action-ink); background: var(--surface-hover); }
+.settings-quality { grid-template-columns: 90px minmax(205px, 1fr) 1.5fr; }
+.settings-mineru > label { align-items: center; min-height: 44px; cursor: pointer; }
+#settingsMineruPdfFigures { margin: 0; width: 18px; height: 18px; accent-color: var(--action-ink); }
+.settings-privacy { margin: 14px 0 20px; }
+#settingsModal #aiUsagePanel { padding: 20px; background: var(--workspace-surface-muted) !important; }
+#settingsModal #aiUsageStats > div { background: var(--workspace-surface); padding: 12px; font-size: 13px; color: var(--text-secondary); }
+#settingsModal #aiUsageStats strong { color: var(--text-primary); font-size: 19px; margin-top: 6px; overflow-wrap: anywhere; }
+#settingsModal #aiUsagePanel button, #settingsModal #settings-tab-about button { min-height: 44px; font-size: 13px; }
+#settingsBookSummary { margin-top: 20px; font-weight: 600; }
+#settingsForm .settings-presets { margin-bottom: 18px; }
+#settingsForm .settings-presets button { justify-content: center; gap: 4px; }
+#settingsForm .settings-presets button[aria-pressed=true] { border-color: var(--action-ink) !important; color: var(--action-ink) !important; background: rgba(var(--brand-500-rgb), .1) !important; }
+#settingsAdvancedMetadata { padding-top: 8px; }
+#settingsMetadataJson { display: block; padding: 14px; margin: 10px 0; line-height: 1.65; font-size: 13px; }
+#settingsAdvancedMetadata > div:last-child { background: var(--workspace-surface-muted); border-color: var(--workspace-border); }
+.settings-about-brand { margin-block: 8px 26px; gap: 16px; }
+#aboutCurrentVersionBadge { display: inline-block; font-size: 13px; color: var(--action-ink); margin-left: 5px; }
+#settings-tab-about > div:nth-child(2) { background: var(--workspace-surface-muted); border-color: var(--workspace-border); }
+#settings-tab-about > div:nth-child(2) > div:first-child { flex-wrap: wrap; }
+#settings-tab-about .shrink-0 { flex-wrap: wrap; max-width: 100%; gap: 6px; }
+#settings-tab-about a { min-height: 52px; font-size: 14px; }
+@media (max-width: 920px) {
+    #settingsForm { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+    #settingsForm .settings-nav { grid-row: 1; flex-direction: row; padding: 6px 12px; border-right: 0; border-bottom: 1px solid var(--workspace-border); gap: 2px; }
+    #settingsForm .settings-nav button { flex: 1 1 0; justify-content: center; padding: 6px; gap: 6px; }
+    #settingsScrollableBody { padding: 18px 20px; }
+    .settings-footer { grid-column: 1; padding: 10px 20px; }
+}
+@media (max-width: 700px) {
+    #settingsModal > .settings-sheet { width: 100%; height: 100vh; height: 100dvh; max-height: 100dvh !important; border-radius: 0 !important; }
+    #settingsModal { padding: 0; }
+    .settings-heading { padding: 6px 12px 6px 16px; }
+    #settingsForm .settings-nav { padding: 5px; }
+    #settingsForm .settings-nav button { font-size: 13px; padding-inline: 2px; white-space: normal; line-height: 1.25; }
+    #settingsForm .settings-nav i { display: none; }
+    #settingsScrollableBody { padding: 18px 16px; }
+    .settings-keys, .settings-model-inputs { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .settings-model-row, .settings-quality { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 10px; }
+    .settings-model-inputs > div > div { flex-direction: column; gap: 6px; }
+    .settings-model-inputs > div > div > div { width: 100%; margin: 0 !important; }
+    #settingsModal .settings-block :is(input:not([type=checkbox]),select) { font-size: 16px; }
+    #settingsModal .settings-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #settingsModal .settings-presets button { padding-inline: 6px; }
+    .settings-footer { padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
+    .settings-footer button { padding-inline: 12px; flex-shrink: 0; }
+    #settingsFooterHint { font-size: 12px; }
+}
+
 /* First-run teacher setup uses the same paper and ink as the dashboard. */
 .dashboard-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 #teacherSetupOpen, #teacherSetup button, #teacherSetup select, #teacherSetup input[type=password] {

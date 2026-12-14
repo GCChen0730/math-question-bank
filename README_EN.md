@@ -190,6 +190,8 @@ A new, empty bank opens the setup wizard automatically. Existing users can open 
 
 ## 🔑 API Configuration & LLM Selection Guide
 
+In System Settings, use **AI Assistant** to enter provider keys and select models by task. Relay options are collapsed by default. **Textbooks & Classification** shows the current configuration, full presets and an expandable advanced editor. Save applies both AI and textbook changes; sharing and updates have separate actions.
+
 The current source build can select Chat Completions or Responses for relay A or B in System Settings. Automatic detection selects Responses for a complete `/responses` URL. Existing model choices and credentials are reused. [PR #28 · Arlen-LT](https://github.com/JudgePeach/math-question-bank/pull/28)
 
 The source build can use a MinerU precision API token from **System Settings → API** to prioritize PDF figure locations. Smart PDF import offers per-file choices for MinerU OCR, figure localization and whole-page OCR resolution, plus the API and model used for question splitting. The default is the existing native and visual extraction path. The optional 300 DPI input applies to whole-page model OCR; figure checks still use the 150 DPI page and crops come from the original PDF. Eligible tasks send the original PDF to MinerU when enabled. See the local source build for availability. [MinerU website](https://mineru.net/) · [Precision API documentation](https://mineru.net/apiManage/docs)

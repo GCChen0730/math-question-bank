@@ -52,6 +52,23 @@ def _index_elements() -> dict[str, dict[str, str | None]]:
     return parser.by_id
 
 
+def test_settings_navigation_and_progressive_disclosure():
+    elements = _index_elements()
+    for name in ('api', 'metadata', 'transfer', 'about'):
+        button = elements['btn-settings-' + name]
+        assert button['aria-controls'] == 'settings-tab-' + name
+        assert button['aria-pressed'] == ('true' if name == 'api' else 'false')
+        assert button['type'] == 'button'
+    for fold in ('settingsAdvancedMetadata', 'settingsRelay'):
+        assert 'open' not in elements[fold]
+    for field in ('settingsDeepseekKey', 'settingsSiliconflowKey', 'settingsAliBailianKey',
+                  'settingsMineruToken', 'settingsZhongzhanGptKey', 'settingsZhongzhanClaudeKey'):
+        assert elements[field]['type'] == 'password'
+        assert elements[field]['autocomplete'] == 'off'
+    assert elements['btnSettingsSave']['type'] == 'submit'
+    assert elements['settingsBookSummary']['role'] == 'status'
+
+
 def test_mobile_viewport_and_frontend_script_order_are_preserved():
     index_source = _read(INDEX_PATH)
     expected_order = (

@@ -1,256 +1,177 @@
-    <div id="settingsModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="settingsModalTitle" class="fixed inset-0 glass-modal-overlay z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
-        <div class="glass-modal rounded-2xl w-full max-w-5xl p-6 transform scale-95 transition-transform duration-300 flex flex-col max-h-[90vh] overflow-hidden">
-            <div class="flex justify-between items-center border-b border-slate-200/50 pb-3 shrink-0">
-                <h3 id="settingsModalTitle" class="font-bold text-base text-slate-800 flex items-center space-x-2">
-                    <i class="fa-solid fa-sliders text-brand-600"></i>
-                    <span>系统设置</span>
-                </h3>
-                <button type="button" data-modal-close onclick="closeSettingsModal()" aria-label="关闭系统设置" class="glass-btn w-11 h-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 transition-all aspect-square shrink-0">
-                    <i class="fa-solid fa-xmark text-lg"></i>
-                </button>
+<div id="settingsModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="settingsModalTitle" class="fixed inset-0 glass-modal-overlay z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
+    <div class="glass-modal settings-sheet scale-95 transition-transform duration-300">
+        <div class="settings-heading">
+            <h3 id="settingsModalTitle">系统设置</h3>
+            <button type="button" data-modal-close onclick="closeSettingsModal()" aria-label="关闭系统设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <form id="settingsForm" onsubmit="saveSettings(event)">
+            <div class="settings-nav" role="group" aria-label="设置分类">
+                <button type="button" onclick="switchSettingsTab('api')" id="btn-settings-api" aria-controls="settings-tab-api" aria-pressed="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>AI 助手</button>
+                <button type="button" onclick="switchSettingsTab('metadata')" id="btn-settings-metadata" aria-controls="settings-tab-metadata" aria-pressed="false"><i class="fa-solid fa-book-open" aria-hidden="true"></i>教材与分类</button>
+                <button type="button" onclick="switchSettingsTab('transfer')" id="btn-settings-transfer" aria-controls="settings-tab-transfer" aria-pressed="false"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>题库分享</button>
+                <button type="button" onclick="switchSettingsTab('about')" id="btn-settings-about" aria-controls="settings-tab-about" aria-pressed="false"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>版本更新</button>
             </div>
-
-            <form id="settingsForm" class="flex flex-col flex-1 overflow-hidden space-y-4" onsubmit="saveSettings(event)">
-                <!-- Settings Modal Tab Headers -->
-                <div class="flex items-center space-x-2 border-b border-slate-200/50 pb-1 shrink-0">
-                    <button type="button" onclick="switchSettingsTab('api')" id="btn-settings-api" class="px-4 py-2 border-b-2 border-brand-500 text-brand-600 font-semibold text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
-                        <i class="fa-solid fa-gears"></i>
-                        <span>API 接口设置</span>
-                    </button>
-                    <button type="button" onclick="switchSettingsTab('metadata')" id="btn-settings-metadata" class="px-4 py-2 border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
-                        <i class="fa-solid fa-tags"></i>
-                        <span>自定义维度配置</span>
-                    </button>
-                    <button type="button" onclick="switchSettingsTab('transfer')" id="btn-settings-transfer" class="min-h-[44px] px-4 py-2 border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
-                        <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
-                        <span>题库分享</span>
-                    </button>
-                    <button type="button" onclick="switchSettingsTab('about')" id="btn-settings-about" class="px-4 py-2 border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
-                        <i class="fa-solid fa-circle-info"></i>
-                        <span>版本更新</span>
-                    </button>
-                </div>
-
-                <!-- Scrollable Settings Body -->
-                <div id="settingsScrollableBody" class="flex-1 overflow-y-auto pr-1 space-y-5 scrollbar-thin py-2">
-
-                <!-- API Keys & Models Tab Content -->
-                <div id="settings-tab-api" class="space-y-4">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <!-- Column 1: API Keys -->
-                        <div class="space-y-4">
-                            <div class="border-b border-slate-200/60 pb-2">
-                                <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-2">
-                                    <i class="fa-solid fa-key text-brand-500"></i>
-                                    <span>API 接口密钥配置</span>
-                                </h4>
-                            </div>
-                            
-                            <!-- DeepSeek Key -->
-                            <div class="space-y-1">
-                                <label class="block text-xs font-semibold text-slate-500 flex items-center justify-between">
-                                    <span>DeepSeek API Key (解题与多模态识图)</span>
-                                    <a href="https://platform.deepseek.com/" target="_blank" class="text-brand-500 hover:underline text-[10px]">获取 API Key</a>
-                                </label>
-                                <input type="password" id="settingsDeepseekKey" placeholder="输入您的 DEEPSEEK_API_KEY"
-                                       class="glass-input w-full px-3.5 py-2.5 rounded-xl text-xs font-mono">
-                            </div>
-
-                            <!-- SiliconFlow Key -->
-                            <div class="space-y-1">
-                                <label class="block text-xs font-semibold text-slate-500 flex items-center justify-between">
-                                    <span>SiliconFlow API Key (硅基流动云端)</span>
-                                    <a href="https://cloud.siliconflow.cn/i/hkgjSWrg" target="_blank" class="text-brand-500 hover:underline text-[10px]">获取 API Key</a>
-                                </label>
-                                <input type="password" id="settingsSiliconflowKey" placeholder="输入您的 SILICONFLOW_API_KEY"
-                                       class="glass-input w-full px-3.5 py-2.5 rounded-xl text-xs font-mono">
-                            </div>
-
-                            <!-- Alibaba Bailian Key -->
-                            <div class="space-y-1">
-                                <label class="block text-xs font-semibold text-slate-500 flex items-center justify-between">
-                                    <span>Alibaba Bailian API Key (阿里百炼)</span>
-                                    <a href="https://bailian.console.aliyun.com/" target="_blank" class="text-brand-500 hover:underline text-[10px]">获取 API Key</a>
-                                </label>
-                                <input type="password" id="settingsAliBailianKey" placeholder="输入您的 ALI_BAILIAN_API_KEY"
-                                       class="glass-input w-full px-3.5 py-2.5 rounded-xl text-xs font-mono">
-                            </div>
-
-                            <!-- Zhongzhan A Keys -->
-                            <div class="grid grid-cols-2 gap-2">
-                                <div class="space-y-1">
-                                    <label class="block text-[11px] font-semibold text-slate-500">
-                                        <span>中转站 A Key</span>
-                                    </label>
-                                    <input type="password" id="settingsZhongzhanGptKey" placeholder="ZHONGZHAN_GPT_API_KEY"
-                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+            <div id="settingsScrollableBody" class="custom-scrollbar">
+                <div id="settings-tab-api">
+                    <section class="settings-block" aria-labelledby="settingsKeyTitle">
+                        <h4 id="settingsKeyTitle">连接 AI 平台</h4>
+                        <p>只需填写使用中的平台密钥。已有密钥以圆点显示，清空后保存会移除密钥。</p>
+                        <div class="settings-keys">
+                            <div>
+                                <div class="settings-key-heading">
+                                    <label for="settingsDeepseekKey">DeepSeek</label>
+                                    <a href="https://platform.deepseek.com/" target="_blank" rel="noopener noreferrer" aria-label="获取DeepSeek密钥">获取密钥 ↗</a>
                                 </div>
-                                <div class="space-y-1">
-                                    <label class="block text-[11px] font-semibold text-slate-500">中转站 A Base URL</label>
-                                    <input type="text" id="settingsZhongzhanGptBaseUrl" placeholder="https://api.openai.com/v1"
-                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
-                                    <label for="settingsZhongzhanGptProtocol" class="block text-[11px] font-semibold text-slate-500">中转站 A API 协议</label>
+                                <input type="password" id="settingsDeepseekKey" placeholder="粘贴 API Key" autocomplete="off" spellcheck="false" class="glass-input">
+                            </div>
+                            <div>
+                                <div class="settings-key-heading">
+                                    <label for="settingsSiliconflowKey">硅基流动</label>
+                                    <a href="https://cloud.siliconflow.cn/i/hkgjSWrg" target="_blank" rel="noopener noreferrer" aria-label="获取硅基流动密钥">获取密钥 ↗</a>
+                                </div>
+                                <input type="password" id="settingsSiliconflowKey" placeholder="粘贴 API Key" autocomplete="off" spellcheck="false" class="glass-input">
+                            </div>
+                            <div>
+                                <div class="settings-key-heading">
+                                    <label for="settingsAliBailianKey">阿里百炼</label>
+                                    <a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener noreferrer" aria-label="获取阿里百炼密钥">获取密钥 ↗</a>
+                                </div>
+                                <input type="password" id="settingsAliBailianKey" placeholder="粘贴 API Key" autocomplete="off" spellcheck="false" class="glass-input">
+                            </div>
+                        </div>
+                        <details class="settings-fold" id="settingsRelay">
+                            <summary>中转站设置（可选）</summary>
+                            <p>仅在使用第三方中转服务时填写。请确认服务可信，再输入密钥与地址。</p>
+                            <div class="settings-keys settings-relay-row">
+                                <label>中转站 A 密钥<input type="password" id="settingsZhongzhanGptKey" placeholder="粘贴 API Key" autocomplete="off" class="glass-input"></label>
+                                <label>服务地址<input type="text" id="settingsZhongzhanGptBaseUrl" placeholder="https://api.openai.com/v1" class="glass-input"></label>
+                                <label>接口协议
                                     <select id="settingsZhongzhanGptProtocol" class="glass-select w-full rounded-xl px-3 py-2 text-xs">
                                         <option value="auto">按地址识别</option>
                                         <option value="chat_completions">Chat Completions</option>
                                         <option value="responses">Responses</option>
                                     </select>
-                                </div>
+                                </label>
                             </div>
-
-                            <!-- Zhongzhan B Keys -->
-                            <div class="grid grid-cols-2 gap-2">
-                                <div class="space-y-1">
-                                    <label class="block text-[11px] font-semibold text-slate-500">
-                                        <span>中转站 B Key</span>
-                                    </label>
-                                    <input type="password" id="settingsZhongzhanClaudeKey" placeholder="ZHONGZHAN_CLAUDE_API_KEY"
-                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
-                                </div>
-                                <div class="space-y-1">
-                                    <label class="block text-[11px] font-semibold text-slate-500">中转站 B Base URL</label>
-                                    <input type="text" id="settingsZhongzhanClaudeBaseUrl" placeholder="https://api.openai.com/v1"
-                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
-                                    <label for="settingsZhongzhanClaudeProtocol" class="block text-[11px] font-semibold text-slate-500">中转站 B API 协议</label>
+                            <div class="settings-keys settings-relay-row">
+                                <label>中转站 B 密钥<input type="password" id="settingsZhongzhanClaudeKey" placeholder="粘贴 API Key" autocomplete="off" class="glass-input"></label>
+                                <label>服务地址<input type="text" id="settingsZhongzhanClaudeBaseUrl" placeholder="https://api.openai.com/v1" class="glass-input"></label>
+                                <label>接口协议
                                     <select id="settingsZhongzhanClaudeProtocol" class="glass-select w-full rounded-xl px-3 py-2 text-xs">
                                         <option value="auto">按地址识别</option>
                                         <option value="chat_completions">Chat Completions</option>
                                         <option value="responses">Responses</option>
                                     </select>
-                                </div>
-                                <div class="space-y-2">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <label for="settingsMineruToken" class="text-[11px] font-semibold text-slate-500">MinerU API Token</label>
-                                        <a href="https://mineru.net/" target="_blank" rel="noopener noreferrer" class="text-brand-500 hover:underline text-[10px]">MinerU 官网</a>
+                                </label>
+                            </div>
+                        </details>
+                    </section>
+                    <section class="settings-block" aria-labelledby="settingsModelsTitle">
+                        <h4 id="settingsModelsTitle">按任务选择模型</h4>
+                        <p>先选已配置密钥的平台，再选模型。识图和绘图需要支持图片的模型。</p>
+                        <div class="settings-models">
+                            <div class="settings-model-row">
+                                <label for="solveModelProvider">智能解题</label>
+                                <div class="settings-model-inputs">
+                                    <select id="solveModelProvider" aria-label="AI 解题模型供应商" onchange="onModelProviderChange('solve')" class="glass-select shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                        <option value="deepseek">DeepSeek</option>
+                                        <option value="siliconflow">硅基流动</option>
+                                        <option value="bailian">阿里百炼</option>
+                                        <option value="zhongzhan_gpt">中转站 A</option>
+                                        <option value="zhongzhan_claude">中转站 B</option>
+                                    </select>
+                                    <div id="solveModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                        <!-- Dynamic Load -->
                                     </div>
-                                    <input type="password" id="settingsMineruToken" placeholder="填写精准解析 API Token"
-                                           autocomplete="off" class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
-                                    <label for="settingsMineruPdfFigures" class="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                                        <input type="checkbox" id="settingsMineruPdfFigures" class="mt-0.5">
-                                        <span>PDF 配图优先用 MinerU</span>
-                                    </label>
-                                    <p class="text-[10px] text-slate-500">开启后，需要定位配图的智能图文任务会把原 PDF 送往 MinerU。
-                                        <a href="https://mineru.net/apiManage/docs" target="_blank" rel="noopener noreferrer" class="text-brand-500 hover:underline">API 文档</a>
-                                    </p>
                                 </div>
                             </div>
-                        </div>
-
-                        <!-- Column 2: Preferred Models & OCR -->
-                        <div class="space-y-4">
-                            <div class="border-b border-slate-200/60 pb-2">
-                                <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-2">
-                                    <i class="fa-solid fa-robot text-brand-500"></i>
-                                    <span>首选模型与识别设置</span>
-                                </h4>
+                            <div class="settings-model-row">
+                                <label for="parseModelProvider">试卷拆题</label>
+                                <div class="settings-model-inputs">
+                                    <select id="parseModelProvider" aria-label="试卷拆解模型供应商" onchange="onModelProviderChange('parse')" class="glass-select shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                        <option value="deepseek">DeepSeek</option>
+                                        <option value="siliconflow">硅基流动</option>
+                                        <option value="bailian">阿里百炼</option>
+                                        <option value="zhongzhan_gpt">中转站 A</option>
+                                        <option value="zhongzhan_claude">中转站 B</option>
+                                    </select>
+                                    <div id="parseModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                        <!-- Dynamic Load -->
+                                    </div>
+                                </div>
                             </div>
-
-                            <div class="space-y-3 max-h-[380px] overflow-y-auto pr-1">
-                                <!-- 1. AI 智能解题模型 -->
-                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
-                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">AI 智能解题模型 (PREFER_SOLVE_MODEL)</label>
-                                    <div class="flex items-center space-x-2">
-                                        <select id="solveModelProvider" aria-label="AI 解题模型供应商" onchange="onModelProviderChange('solve')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
-                                            <option value="deepseek">DeepSeek</option>
-                                            <option value="siliconflow">硅基流动</option>
-                                            <option value="bailian">阿里百炼</option>
-                                            <option value="zhongzhan_gpt">中转站 A</option>
-                                            <option value="zhongzhan_claude">中转站 B</option>
-                                        </select>
-                                        <div id="solveModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
-                                            <!-- Dynamic Load -->
-                                        </div>
+                            <div class="settings-model-row">
+                                <label for="classifyModelProvider">题目分类</label>
+                                <div class="settings-model-inputs">
+                                    <select id="classifyModelProvider" aria-label="题目分类模型供应商" onchange="onModelProviderChange('classify')" class="glass-select shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                        <option value="deepseek">DeepSeek</option>
+                                        <option value="siliconflow">硅基流动</option>
+                                        <option value="bailian">阿里百炼</option>
+                                        <option value="zhongzhan_gpt">中转站 A</option>
+                                        <option value="zhongzhan_claude">中转站 B</option>
+                                    </select>
+                                    <div id="classifyModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                        <!-- Dynamic Load -->
                                     </div>
                                 </div>
-
-                                <!-- 2. 试卷智能拆解模型 -->
-                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
-                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">试卷智能拆解模型 (PREFER_PARSE_MODEL)</label>
-                                    <div class="flex items-center space-x-2">
-                                        <select id="parseModelProvider" aria-label="试卷拆解模型供应商" onchange="onModelProviderChange('parse')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
-                                            <option value="deepseek">DeepSeek</option>
-                                            <option value="siliconflow">硅基流动</option>
-                                            <option value="bailian">阿里百炼</option>
-                                            <option value="zhongzhan_gpt">中转站 A</option>
-                                            <option value="zhongzhan_claude">中转站 B</option>
-                                        </select>
-                                        <div id="parseModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
-                                            <!-- Dynamic Load -->
-                                        </div>
+                            </div>
+                            <div class="settings-model-row">
+                                <label for="ocrModelProvider">公式识图</label>
+                                <div class="settings-model-inputs">
+                                    <select id="ocrModelProvider" aria-label="公式识图模型供应商" onchange="onModelProviderChange('ocr')" class="glass-select shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                        <option value="siliconflow">硅基流动</option>
+                                        <option value="deepseek">DeepSeek</option>
+                                        <option value="bailian">阿里百炼</option>
+                                        <option value="zhongzhan_gpt">中转站 A</option>
+                                        <option value="zhongzhan_claude">中转站 B</option>
+                                    </select>
+                                    <div id="ocrModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                        <!-- Dynamic Load -->
                                     </div>
                                 </div>
-
-                                <!-- 3. 题目智能分类模型 -->
-                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
-                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">题目智能分类模型 (PREFER_CLASSIFY_MODEL)</label>
-                                    <div class="flex items-center space-x-2">
-                                        <select id="classifyModelProvider" aria-label="题目分类模型供应商" onchange="onModelProviderChange('classify')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
-                                            <option value="deepseek">DeepSeek</option>
-                                            <option value="siliconflow">硅基流动</option>
-                                            <option value="bailian">阿里百炼</option>
-                                            <option value="zhongzhan_gpt">中转站 A</option>
-                                            <option value="zhongzhan_claude">中转站 B</option>
-                                        </select>
-                                        <div id="classifyModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
-                                            <!-- Dynamic Load -->
-                                        </div>
-                                    </div>
-                                    <div class="flex items-center gap-2 pt-1">
-                                        <label for="classifyQuality" class="text-[11px] text-slate-600 dark:text-slate-300">分类质量</label>
-                                        <select id="classifyQuality" class="glass-select flex-1 min-w-0 px-2 py-1.5 rounded-lg text-xs">
-                                            <option value="quick">快速（默认）</option>
-                                            <option value="precise">精细（按需提高预算）</option>
-                                        </select>
-                                    </div>
-                                    <p class="text-[10px] text-slate-500 dark:text-slate-400">精细模式可能更慢、用量更高；渠道支持时开启思考。只影响之后主动分类。</p>
-                                </div>
-
-                                <!-- 4. 默认公式识图模型 -->
-                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
-                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">默认公式识图模型 (DEFAULT_OCR_ENGINE)</label>
-                                    <div class="flex items-center space-x-2">
-                                        <select id="ocrModelProvider" aria-label="公式识图模型供应商" onchange="onModelProviderChange('ocr')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
-                                            <option value="siliconflow">硅基流动</option>
-                                            <option value="deepseek">DeepSeek</option>
-                                            <option value="bailian">阿里百炼</option>
-                                            <option value="zhongzhan_gpt">中转站 A</option>
-                                            <option value="zhongzhan_claude">中转站 B</option>
-                                        </select>
-                                        <div id="ocrModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
-                                            <!-- Dynamic Load -->
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- 5. 高级 TikZ 绘图模型 -->
-                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
-                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">高级 TikZ 绘图模型 (PREFER_DRAW_MODEL)</label>
-                                    <div class="flex items-center space-x-2">
-                                        <select id="drawModelProvider" aria-label="TikZ 绘图模型供应商" onchange="onModelProviderChange('draw')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
-                                            <option value="siliconflow">硅基流动</option>
-                                            <option value="bailian">阿里百炼</option>
-                                            <option value="zhongzhan_gpt">中转站 A</option>
-                                            <option value="zhongzhan_claude">中转站 B</option>
-                                            <option value="deepseek">DeepSeek</option>
-                                        </select>
-                                        <div id="drawModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
-                                            <!-- Dynamic Load -->
-                                        </div>
+                            </div>
+                            <div class="settings-model-row">
+                                <label for="drawModelProvider">几何绘图</label>
+                                <div class="settings-model-inputs">
+                                    <select id="drawModelProvider" aria-label="TikZ 绘图模型供应商" onchange="onModelProviderChange('draw')" class="glass-select shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                        <option value="siliconflow">硅基流动</option>
+                                        <option value="bailian">阿里百炼</option>
+                                        <option value="zhongzhan_gpt">中转站 A</option>
+                                        <option value="zhongzhan_claude">中转站 B</option>
+                                        <option value="deepseek">DeepSeek</option>
+                                    </select>
+                                    <div id="drawModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                        <!-- Dynamic Load -->
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- API Safety Note (Full Width Below Grid) -->
-                    <div class="p-3 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/60 text-[10px] text-amber-800 dark:text-amber-300 rounded-xl flex items-start space-x-2 leading-relaxed">
-                        <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
-                        <span>
-                            <strong>多模态与安全说明：</strong>
-                            所有 API 配置信息均保存在您的本地 <code>.env</code> 文件中。可选择 DeepSeek Flash、硅基流动或阿里百炼的多模态模型识别公式与图文。
-                        </span>
-                    </div>
-
+                        <div class="settings-quality">
+                            <label for="classifyQuality">分类质量</label>
+                            <select id="classifyQuality" class="glass-select flex-1 min-w-0 px-2 py-1.5 rounded-lg text-xs">
+                                <option value="quick">快速（默认）</option>
+                                <option value="precise">精细（按需提高预算）</option>
+                            </select>
+                            <p>精细模式可能更慢、用量更高，只影响之后主动发起的分类。</p>
+                        </div>
+                    </section>
+                    <section class="settings-block settings-mineru" aria-labelledby="settingsPdfTitle">
+                        <h4 id="settingsPdfTitle">PDF 配图定位</h4>
+                        <div class="flex items-center justify-between gap-2">
+                            <label for="settingsMineruToken" class="text-[11px] font-semibold text-slate-500">MinerU API Token</label>
+                            <a href="https://mineru.net/" target="_blank" rel="noopener noreferrer" class="text-brand-500 hover:underline text-[10px]">MinerU 官网</a>
+                        </div>
+                        <input type="password" id="settingsMineruToken" placeholder="填写精准解析 API Token"
+                               autocomplete="off" class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+                        <label for="settingsMineruPdfFigures" class="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                            <input type="checkbox" id="settingsMineruPdfFigures" class="mt-0.5">
+                            <span>PDF 配图优先用 MinerU</span>
+                        </label>
+                        <p class="text-[10px] text-slate-500">开启后，需要定位配图的智能图文任务会把原 PDF 送往 MinerU。
+                            <a href="https://mineru.net/apiManage/docs" target="_blank" rel="noopener noreferrer" class="text-brand-500 hover:underline">API 文档</a>
+                        </p>
+                    </section>
+                    <p class="settings-privacy"><i class="fa-solid fa-lock" aria-hidden="true"></i> 密钥保存在本机。使用 AI 时，相关题文或图片会发送至所选平台，可能产生费用。</p>
                     <!-- Document usage: process ledger and numeric local history -->
                     <div class="p-4 glass-card rounded-xl space-y-3 shadow-sm" id="aiUsagePanel" aria-live="polite">
                         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -283,60 +204,57 @@
                 </div>
                 <!-- End of settings-tab-api -->
 
-                <!-- Metadata Tab Content (JSON Editor) -->
-                <div id="settings-tab-metadata" class="hidden space-y-4">
-                    <div class="flex flex-col items-start gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                            <h4 class="text-xs font-bold text-slate-700 flex items-center space-x-2">
-                                <i class="fa-solid fa-code text-brand-500"></i>
-                                <span>自定义维度 JSON 配置编辑器</span>
-                            </h4>
-                            <p class="text-[10px] text-slate-400 mt-0.5">可在此处编辑自定义的题型、难度等级（含颜色）以及层级教学大纲树状结构。</p>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-[10px] font-bold text-slate-400">预设模板一键载入：</span>
-                            <button type="button" onclick="resetMetadataToDefault('A')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学人教A版大纲">
+                <div id="settings-tab-metadata" class="hidden">
+                    <section class="settings-block" aria-labelledby="settingsBookTitle">
+                        <h4 id="settingsBookTitle">教材与分类</h4>
+                        <p>需要恢复整套默认配置时，选择下方教材。保存后会替换当前目录、自定义题型和难度。</p>
+                        <div id="settingsBookSummary" role="status"></div>
+                        <div class="settings-presets">
+                            <button type="button" data-version="A" onclick="resetMetadataToDefault('A')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学人教A版大纲">
                                 <i class="fa-solid fa-rotate-left text-[9px]"></i>
                                 <span>人教A版</span>
                             </button>
-                            <button type="button" onclick="resetMetadataToDefault('B')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学人教B版大纲">
+                            <button type="button" data-version="B" onclick="resetMetadataToDefault('B')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学人教B版大纲">
                                 <i class="fa-solid fa-rotate-left text-[9px]"></i>
                                 <span>人教B版</span>
                             </button>
-                            <button type="button" onclick="resetMetadataToDefault('S')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学苏教版大纲">
+                            <button type="button" data-version="S" onclick="resetMetadataToDefault('S')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学苏教版大纲">
                                 <i class="fa-solid fa-rotate-left text-[9px]"></i>
                                 <span>苏教版</span>
                             </button>
-                            <button type="button" onclick="resetMetadataToDefault('H')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学沪教版大纲">
+                            <button type="button" data-version="H" onclick="resetMetadataToDefault('H')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学沪教版大纲">
                                 <i class="fa-solid fa-rotate-left text-[9px]"></i>
                                 <span>沪教版</span>
                             </button>
-                            <button type="button" onclick="resetMetadataToDefault('N')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学北师大版大纲">
+                            <button type="button" data-version="N" onclick="resetMetadataToDefault('N')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学北师大版大纲">
                                 <i class="fa-solid fa-rotate-left text-[9px]"></i>
                                 <span>北师大版</span>
                             </button>
-                            <button type="button" onclick="resetMetadataToDefault('X')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学湘教版大纲">
+                            <button type="button" data-version="X" onclick="resetMetadataToDefault('X')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学湘教版大纲">
                                 <i class="fa-solid fa-rotate-left text-[9px]"></i>
                                 <span>湘教版</span>
                             </button>
                         </div>
-                    </div>
-                    
-                    <div class="relative">
-                        <textarea id="settingsMetadataJson" 
-                                  class="w-full h-[320px] p-4 bg-slate-900 text-slate-100 rounded-xl text-xs font-mono border border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 whitespace-pre scrollbar-thin selection:bg-indigo-600 selection:text-white"
-                                  placeholder="正在读取元数据配置..."></textarea>
-                    </div>
-                    
-                    <div class="bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 rounded-xl p-3 text-[10px] text-amber-800 dark:text-amber-300 space-y-1">
-                        <p class="font-bold flex items-center space-x-1"><i class="fa-solid fa-circle-info"></i><span>配置说明：</span></p>
-                        <p>1. <strong>question_types</strong>: 题型列表。例如：<code>{"value": "single_choice", "label": "单选题"}</code>。</p>
-                        <p>2. <strong>difficulties</strong>: 难度等级列表。必须包含 value, label 和 color 属性。color 使用 Tailwind CSS 类名控制徽章样式。</p>
-                        <p>3. <strong>curriculum</strong>: 树状大纲目录结构。格式为：<code>"学段名称": {"章节名称": ["知识点/小节1", "知识点/小节2"]}</code>。修改并保存后，AI 智能分类与试卷智能拆解将立刻感知并应用新大纲！</p>
-                        <p>4. <strong>curriculum_version</strong>: 当前教材版本编码（A 人教A、B 人教B、S 苏教、H 沪教、N 北师大、X 湘教）。编辑目录名称时保留此项；切换教材请载入对应预设。</p>
-                    </div>
+                        <p>只想切换教材、保留自定义题型和难度？请使用工作台的「教材与 AI 设置向导」。</p>
+                    </section>
+                    <details id="settingsAdvancedMetadata" class="settings-fold">
+                        <summary>高级编辑 · 自定义题型、难度与章节（JSON）</summary>
+                        <label for="settingsMetadataJson">配置内容</label>
+                        <div class="relative">
+                            <textarea id="settingsMetadataJson"
+                                      class="w-full h-[320px] p-4 bg-slate-900 text-slate-100 rounded-xl text-xs font-mono border border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 whitespace-pre scrollbar-thin selection:bg-indigo-600 selection:text-white"
+                                      placeholder="正在读取元数据配置..."></textarea>
+                        </div>
+
+                        <div class="bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 rounded-xl p-3 text-[10px] text-amber-800 dark:text-amber-300 space-y-1">
+                            <p class="font-bold flex items-center space-x-1"><i class="fa-solid fa-circle-info"></i><span>配置说明：</span></p>
+                            <p>1. <strong>question_types</strong>: 题型列表。例如：<code>{"value": "single_choice", "label": "单选题"}</code>。</p>
+                            <p>2. <strong>difficulties</strong>: 难度等级列表。必须包含 value, label 和 color 属性。color 使用 Tailwind CSS 类名控制徽章样式。</p>
+                            <p>3. <strong>curriculum</strong>: 树状大纲目录结构。格式为：<code>"学段名称": {"章节名称": ["知识点/小节1", "知识点/小节2"]}</code>。修改并保存后，AI 智能分类与试卷智能拆解将立刻感知并应用新大纲！</p>
+                            <p>4. <strong>curriculum_version</strong>: 当前教材版本编码（A 人教A、B 人教B、S 苏教、H 沪教、N 北师大、X 湘教）。编辑目录名称时保留此项；切换教材请载入对应预设。</p>
+                        </div>
+                    </details>
                 </div>
-                <!-- End of settings-tab-metadata -->
 
                 <!-- Library sharing uses its own actions and never submits API settings. -->
                 <div id="settings-tab-transfer" class="hidden" aria-busy="false">
@@ -423,19 +341,10 @@
 
                 <!-- About & Version Update Tab Content -->
                 <div id="settings-tab-about" class="space-y-4 hidden">
-                    <div class="flex items-center space-x-4 p-4 rounded-2xl bg-gradient-to-r from-brand-50/60 to-indigo-50/60 dark:from-brand-500/10 dark:to-indigo-500/10 border border-brand-200/60 dark:border-brand-500/20">
-                        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center text-2xl shadow-md shrink-0">
-                            <i class="fa-solid fa-cube"></i>
-                        </div>
-                        <div class="flex-1">
-                            <div class="flex items-center space-x-2">
-                                <h4 class="font-bold text-base text-slate-800 dark:text-white">MathBank 本地数学题库系统</h4>
-                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white" id="aboutCurrentVersionBadge">v2.0.1</span>
-                            </div>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">本地轻量化数学题库</p>
-                        </div>
+                    <div class="settings-about-brand">
+                        <img src="/static/favicon.png" width="48" height="48" alt="">
+                        <div><h4>MathBank <span id="aboutCurrentVersionBadge">—</span></h4><p>本地数学题库与组卷工作台</p></div>
                     </div>
-
                     <!-- Update Status Card -->
                     <div class="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-white/70 dark:bg-slate-800/60 space-y-3">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -444,7 +353,7 @@
                                     <i class="fa-solid fa-arrows-rotate text-brand-500"></i>
                                     <span>版本更新检查</span>
                                 </span>
-                                <p class="text-[11px] text-slate-400" id="aboutUpdateStatusText">点击右侧按钮立即检查 GitHub Release 更新</p>
+                                <p class="text-[11px] text-slate-400" id="aboutUpdateStatusText">可手动检查是否有新版本。</p>
                             </div>
                             <div class="flex items-center space-x-2 shrink-0">
                                 <button type="button" onclick="checkAppUpdateManually(true)" id="btnCheckUpdateManual" class="px-3 py-1.5 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200 font-bold text-xs transition-all active:scale-95 flex items-center space-x-1.5">
@@ -487,14 +396,12 @@
                         </a>
                     </div>
                 </div>
-                <!-- End of settings-tab-about -->
-                </div>
-                <!-- End of Scrollable Settings Body -->
-
-                <div class="flex justify-end space-x-2 pt-2 border-t border-slate-200/50 shrink-0">
-                    <button type="button" onclick="closeSettingsModal()" class="glass-btn min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium text-slate-500">关闭</button>
-                    <button type="submit" id="btnSettingsSave" class="glass-btn-primary px-5 py-2 rounded-xl font-medium text-xs">保存配置</button>
-                </div>
-            </form>
-        </div>
+            </div>
+            <div class="settings-footer">
+                <span id="settingsFooterHint">同时保存 AI 与教材设置</span>
+                <button type="button" onclick="closeSettingsModal()" class="glass-btn">关闭</button>
+                <button type="submit" id="btnSettingsSave" class="glass-btn-primary">保存配置</button>
+            </div>
+        </form>
     </div>
+</div>

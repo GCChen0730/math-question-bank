@@ -189,6 +189,8 @@ flowchart LR
 
 ## 🔑 API 配置与大模型选型指南
 
+在「系统设置 → AI 助手」填写平台密钥，再按任务选择模型。中转站设置默认收起。「教材与分类」可查看当前配置、载入整套预设或展开高级编辑。点击「保存配置」会同时保存 AI 和教材设置；「题库分享」和「版本更新」独立操作。
+
 当前源码可在系统设置为中转站 A/B 选择 Chat Completions 或 Responses。「按地址识别」只在完整的 `/responses` 地址使用 Responses。现有模型和凭据可继续使用。 [PR #28 · Arlen-LT](https://github.com/JudgePeach/math-question-bank/pull/28)
 
 源码版可在「系统设置 → API」填写 MinerU 精准解析 Token，并按需开启 PDF 配图优先定位。PDF 智能图文提取还可以为本次选用 MinerU OCR、配图定位和整页识图分辨率，拆题继续使用跟随系统或本次选择的 API 与模型。默认沿用原生提取和现有识图，300 DPI 只改变模型整页输入，图框仍用 150 DPI 原页校验并从原 PDF 回裁。启用 MinerU 时符合条件的任务会向 MinerU 提交原 PDF。此项以本地源码版界面为准。 [MinerU 官网](https://mineru.net/) · [精准解析 API 文档](https://mineru.net/apiManage/docs)
