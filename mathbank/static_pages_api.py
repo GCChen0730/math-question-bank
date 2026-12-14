@@ -48,7 +48,9 @@ def read_index():
         html_content = html_content.replace('/static/favicon.png', f'/static/favicon.png?v={fav_mtime}')
         token_script = f'<script>window.__localToken = "{_host.LOCAL_TOKEN}"; window.__serverInstanceId = "{_host.SERVER_INSTANCE_ID}"; window.__qaEnabled = {_host.json.dumps(qa_enabled)}; window.__pdfCloudOnly = {_host.json.dumps(_host.PDF_CLOUD_ONLY)}; window.__processingLimits = {_host.json.dumps(_host.public_processing_limits())};</script>'
         html_content = html_content.replace('<head>', f'<head>\n    {token_script}\n    {_host.paper_layout_head()}')
-        html_content = html_content.replace('</body>', '<script src="/static/js/storage-status.js"></script></body>')
+        status_script_path = str(_host.STATIC_JS_DIR / 'storage-status.js')
+        status_mtime = int(_host.os.path.getmtime(status_script_path)) if _host.os.path.exists(status_script_path) else 0
+        html_content = html_content.replace('</body>', f'<script src="/static/js/storage-status.js?v={status_mtime}"></script></body>')
         res = _host.HTMLResponse(content=html_content)
         res.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
         res.headers['Pragma'] = 'no-cache'

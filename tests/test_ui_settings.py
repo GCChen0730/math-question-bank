@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import json
 import os
 from pathlib import Path
+import re
 
 import pytest
 from starlette.responses import HTMLResponse, JSONResponse
@@ -63,6 +64,14 @@ def test_index_route_serves_visibility_and_keeps_other_workspaces(monkeypatch, e
     assert ("qa-disabled" in html) is not enabled
     assert '/static/js/api.js?v=' in html
     assert '/static/js/workspace.js?v=' in html
+    assert "INCLUDE:" not in html
+    assert html.count('id="settingsModal"') == 1
+    assert html.count('id="statsModal"') == 1
+    script_sources = re.findall(r'src="/static/js/([^"]+)"', html)
+    assert script_sources
+    assert all("?v=" in source for source in script_sources)
+    if enabled:
+        assert len(script_sources) == len(list((ROOT / "static" / "js").glob("*.js")))
 
 
 def test_visibility_does_not_modify_bundled_source():

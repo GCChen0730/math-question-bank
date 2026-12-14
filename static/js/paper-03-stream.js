@@ -1507,3 +1507,4 @@
     };
 
     // Reorder Items strictly within the same Question Type section
+    window.applyPaperPreviewZoom = applyPaperPreviewZoom;

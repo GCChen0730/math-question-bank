@@ -46,8 +46,17 @@ sheet.clientWidth=1500;applyPaperPreviewZoom(sheet);assert.equal(Number(sheet['-
 ''')
 
 
+def test_preview_zoom_is_exposed_after_its_definition_in_the_stream_module():
+    paper_source = (ROOT / "static" / "js" / "paper.js").read_text(encoding="utf-8")
+    stream_source = (ROOT / "static" / "js" / "paper-03-stream.js").read_text(encoding="utf-8")
+    assignment = "window.applyPaperPreviewZoom = applyPaperPreviewZoom;"
+
+    assert assignment not in paper_source
+    assert stream_source.index("function applyPaperPreviewZoom(") < stream_source.index(assignment)
+
+
 def test_non_cart_cache_is_bounded_and_protects_visible_pending_and_selected_questions():
-    helpers = section('// Bound complete off-cart', 'window.applyPaperPreviewZoom =')
+    helpers = section('// Bound complete off-cart', 'function loadStateFromStorage(')
     node(r'''
 const assert=require('node:assert/strict');
 const PAPER_QUESTION_CACHE_LIMIT=120,paperQuestionCacheAccess=new Map();

@@ -110,7 +110,7 @@
         }
     };
 
-    window.applyPaperPreviewZoom = applyPaperPreviewZoom;
+    // applyPaperPreviewZoom lives in paper-03-stream.js and is exposed there.
 
     // Load State from LocalStorage
     function loadStateFromStorage() {
