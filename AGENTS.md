@@ -74,10 +74,14 @@
 - 只跑与改动相关的测试；测试必须使用隔离副本（临时源码副本、临时库、无真实上传/保留区/凭据），不写正式题库、不调用付费 AI、不用长时间 sleep 证明时限。
 - 并发/事务用例必须用独立文件 SQLite 连接与真实外键/WAL 设置，**不得**用共享单连接 `StaticPool` 的会话关闭回滚代替生产并发行为，也不得靠重试或放宽外键掩盖失败。
 - 接口与浏览器测试从项目根目录运行。
+- **全量或长时间测试必须用受控运行器**：`python3 -B -m scripts.run_checks --timeout 1200 -- -q`。禁止前台 `pytest | Tee`（会缓冲日志且超时只杀 shell）；运行器负责日志心跳、最后用例、超时/停滞检测和整棵进程树清理。超时或停滞返回 124，先清理残留进程再重试。
 
 ```bash
 # 普通单元/接口测试
 python3 -B -m pytest tests/test_<area>.py
+
+# 全量/慢测试（推荐）
+python3 -B -m scripts.run_checks --timeout 1200 -- -q
 
 # 真实浏览器（需要 agent-browser CLI 与 Chromium）
 MATHBANK_TEST_BROWSER=1 python3 -B -m pytest --noconftest tests/test_<area>_browser.py
