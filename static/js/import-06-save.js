@@ -138,27 +138,25 @@
 
                     <div class="card-knowledge-points rounded-lg border border-slate-200 p-3 space-y-2" aria-label="本题知识点分类"></div>
 
-                    <!-- Body Content Split -->
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
-                        <!-- Left Side: Inputs -->
-                        <div class="space-y-2 flex flex-col justify-start">
-                            <div class="space-y-1">
-                                <div class="flex items-center justify-between gap-2"><label class="text-[9px] font-bold text-slate-500 tracking-wider">题干编辑</label>${window.pdfPageImages?.length ? `<button type="button" onclick="openPdfCropModalForQuestion(${index}, {targetField:'content'})" class="text-[10px] font-semibold text-amber-700">题干截图</button>` : ''}</div>
-                                <textarea class="card-content-textarea glass-input w-full h-24 p-2.5 rounded-lg font-mono text-[10px] resize-none custom-scrollbar"></textarea>
-                            </div>
-                            <div class="space-y-1">
-                                <div class="flex items-center justify-between gap-2"><label class="text-[9px] font-bold text-slate-500 tracking-wider">答案与解析编辑</label>${window.pdfPageImages?.length ? `<button type="button" onclick="openPdfCropModalForQuestion(${index}, {targetField:'answer_markdown'})" class="text-[10px] font-semibold text-amber-700">答案截图</button>` : ''}</div>
-                                <textarea class="card-answer-textarea glass-input w-full h-24 p-2.5 rounded-lg font-mono text-[10px] resize-none custom-scrollbar"></textarea>
-                            </div>
-                        </div>
-
-                        <!-- Right Side: Realtime KaTeX Previews -->
-                        <div class="border border-slate-200 rounded-xl bg-slate-50/60 p-3 overflow-y-auto max-h-56 space-y-2.5 text-xs font-serif leading-relaxed custom-scrollbar flex flex-col justify-start relative select-text">
-                            <span class="absolute top-2 right-2 text-[8px] font-bold text-slate-400 bg-white/80 px-1.5 py-0.5 rounded border tracking-wider select-none">实时渲染</span>
-                            <div class="card-content-preview border-b border-slate-200/60 pb-2 text-slate-800"></div>
-                            <div class="card-answer-preview text-slate-700"></div>
-                        </div>
+                    <div class="min-w-0 rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2 text-sm leading-relaxed select-text">
+                        <div class="text-xs font-bold text-slate-500">题干</div>
+                        <div class="card-content-preview overflow-x-auto border-b border-slate-200/60 pb-2 text-slate-800"></div>
+                        <div class="text-xs font-bold text-slate-500">答案与解析</div>
+                        <div class="card-answer-preview overflow-x-auto text-slate-700"></div>
                     </div>
+                    <details class="parsed-source-editor" ${String(q.content || '').trim() ? '' : 'open'}>
+                        <summary class="cursor-pointer text-xs font-bold text-brand-700 py-3 min-h-[44px]">编辑原文（LaTeX / Markdown）</summary>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="space-y-1">
+                                <div class="flex items-center justify-between gap-2"><label for="parsed-content-${index}" class="text-xs font-bold text-slate-500">题干编辑</label>${window.pdfPageImages?.length ? `<button type="button" onclick="openPdfCropModalForQuestion(${index}, {targetField:'content'})" class="text-[10px] font-semibold text-amber-700">题干截图</button>` : ''}</div>
+                                <textarea id="parsed-content-${index}" class="card-content-textarea glass-input w-full h-24 p-2.5 rounded-lg font-mono text-sm resize-y custom-scrollbar"></textarea>
+                            </div>
+                            <div class="space-y-1">
+                                <div class="flex items-center justify-between gap-2"><label for="parsed-answer-${index}" class="text-xs font-bold text-slate-500">答案与解析编辑</label>${window.pdfPageImages?.length ? `<button type="button" onclick="openPdfCropModalForQuestion(${index}, {targetField:'answer_markdown'})" class="text-[10px] font-semibold text-amber-700">答案截图</button>` : ''}</div>
+                                <textarea id="parsed-answer-${index}" class="card-answer-textarea glass-input w-full h-24 p-2.5 rounded-lg font-mono text-sm resize-y custom-scrollbar"></textarea>
+                            </div>
+                        </div>
+                    </details>
 
                     <!-- Card Actions Footer -->
                     <div class="parsed-card-footer border-t border-slate-100 pt-3 shrink-0">
@@ -361,7 +359,7 @@
             
             // For content
             if (!contentText.trim()) {
-                contentPrev.innerHTML = '<span class="text-slate-400 italic text-[10px]">题干预览将在此实时渲染...</span>';
+                contentPrev.innerHTML = '<span class="text-slate-400 italic text-[10px]">暂无题干，请展开下方原文补充。</span>';
             } else {
                 try {
                     let processedContent = contentText;
@@ -421,7 +419,7 @@
 
             // For answer
             if (!answerText.trim()) {
-                answerPrev.innerHTML = '<span class="text-slate-400 italic text-[10px]">解析预览将在此实时渲染...</span>';
+                answerPrev.innerHTML = '<span class="text-slate-400 italic text-[10px]">暂无答案与解析</span>';
             } else {
                 try {
                     answerPrev.innerHTML = parseMarkdownWithMath(answerText, q?.image_layouts || {});
@@ -489,6 +487,8 @@
             options.onInvalid?.(message);
             if (options.notify !== false) showToast(message, 'warning');
             if (options.focus !== false && target) {
+                const sourceEditor = target.closest?.('.parsed-source-editor');
+                if (sourceEditor) sourceEditor.open = true;
                 target.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 target.focus();
             }

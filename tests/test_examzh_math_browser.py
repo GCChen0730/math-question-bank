@@ -137,6 +137,10 @@ def test_examzh_constants_in_editor_import_and_paper_keep_sources(browser, tmp_p
     browser.settle()
     _assert_constants(_metrics(browser, "#parsed-card-0 .card-content-preview"), CONTENT_FORMULAS, content=True)
     _assert_constants(_metrics(browser, "#parsed-card-0 .card-answer-preview"), ANSWER_FORMULAS)
+    assert browser.evaluate("!document.querySelector('#parsed-card-0 .card-content-textarea').checkVisibility()")
+    browser.command('click', '#parsed-card-0 .parsed-source-editor > summary')
+    assert browser.evaluate("document.querySelector('#parsed-card-0 .card-answer-textarea').getClientRects().length > 0")
+    browser.command('click', '#parsed-card-0 .parsed-source-editor > summary')
     assert browser.evaluate("parsedQuestionsData[0].content") == CONTENT
     assert browser.evaluate("parsedQuestionsData[0].answer_markdown") == ANSWER
     assert browser.evaluate("document.querySelector('#parsed-card-0 .card-content-textarea').value") == CONTENT

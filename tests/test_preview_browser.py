@@ -35,6 +35,10 @@ class Browser:
         self.session = session
 
     def command(self, *args, source=None):
+        if len(args) >= 2 and args[0] == 'fill' and args[1].endswith(('.card-content-textarea', '.card-answer-textarea')):
+            summary = args[1].rsplit('.', 1)[0] + '.parsed-source-editor:not([open]) > summary'
+            if self.evaluate(f'!!document.querySelector({json.dumps(summary)})'):
+                self.command('click', summary)
         # On Windows the browser daemon can keep inherited pipes open after
         # the CLI exits. Files let us read the CLI output without waiting for EOF.
         with (

@@ -100,6 +100,7 @@ flowchart LR
 ## 🔍 Import, Classification & Paper Building Details
 
 ### 1. Single-Question OCR & Import Resilience
+- **Review question cards (current source)**: Imported cards show the formatted question and solution by default. Expand **编辑原文** (Edit source) to edit LaTeX or Markdown and see the preview update as you type.
 - **Mixed Word and PDF queue (current source)**. Expand **批量导入 Word 与 PDF** in the import workspace. Set page ranges and strategies individually for PDFs. The queue parses papers in order for review and manual saving. Word entries can reconnect after a refresh. PDF entries and partial results stay in the current page.
 - **Reviewed Diagrams at Original Positions**: Single-question OCR locates multiple diagrams across the stem, choices, and table cells. With TikZ disabled, verified source crops stay at their original positions without needing local LaTeX; with TikZ enabled, failed compilation or preview verification falls back to a verified source crop, or leaves a pending slot for manual cropping.
 - **Edit Protection During Recognition**: If you edit a question while OCR is running, your current text is kept and the OCR result waits for you to click **Load recognition result (载入识别结果)**. Late replies or manual crops from an outdated question state are rejected.

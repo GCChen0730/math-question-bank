@@ -1080,6 +1080,8 @@
                         document.getElementById('parsedQuestionsWrapper').classList.remove('hidden');
                         if (focusedCardId) {
                             const field = document.getElementById(focusedCardId)?.querySelector(fieldSelector);
+                            const sourceEditor = field?.closest?.('.parsed-source-editor');
+                            if (sourceEditor) sourceEditor.open = true;
                             field?.focus({preventScroll: true});
                             field?.setSelectionRange(activeField.selectionStart, activeField.selectionEnd,
                                 activeField.selectionDirection);
