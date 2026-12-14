@@ -496,7 +496,7 @@ def replace_file_atomic(source: str | os.PathLike, target: str | os.PathLike) ->
             time.sleep(delays[attempt])
 
 
-def write_private_text_atomic(path: str | os.PathLike, text: str) -> None:
+def write_private_text_atomic(path: str | os.PathLike, text: str, *, newline: str | None = None) -> None:
     """Atomically write UTF-8 text with owner-only permissions."""
 
     target = Path(path)
@@ -509,7 +509,7 @@ def write_private_text_atomic(path: str | os.PathLike, text: str) -> None:
                 fchmod(fd, 0o600)
             except (OSError, NotImplementedError):
                 pass
-        handle = os.fdopen(fd, "w", encoding="utf-8")
+        handle = os.fdopen(fd, "w", encoding="utf-8", newline=newline)
         fd = -1
         with handle:
             handle.write(text)

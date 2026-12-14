@@ -180,6 +180,14 @@ Both launchers check Python and required packages, and open an already-running M
 
 ---
 
+### First-time setup for teachers (current source)
+
+A new, empty bank opens the setup wizard automatically. Existing users can open **Dashboard → 教材与 AI 设置向导** at any time.
+
+1. Match the textbook edition to its cover. Back up custom chapter lists before switching editions.
+2. Skip AI for manual entry, search and paper assembly, or choose a provider and paste its API key. The wizard selects a preset for image recognition, splitting, solving, classification and drawing. Leave a configured key blank to keep it. Per-task options remain in System Settings.
+3. Review and save to enter the dashboard. Saving does not call a paid service. Choosing “Set up later” discards the selections.
+
 ## 🔑 API Configuration & LLM Selection Guide
 
 The current source build can select Chat Completions or Responses for relay A or B in System Settings. Automatic detection selects Responses for a complete `/responses` URL. Existing model choices and credentials are reused. [PR #28 · Arlen-LT](https://github.com/JudgePeach/math-question-bank/pull/28)

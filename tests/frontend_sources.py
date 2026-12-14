@@ -25,7 +25,7 @@ def _read(path):
 
 def read_index_source():
     html = _read(ROOT / "static" / "index.html")
-    for name in ("settings-modal", "stats-modal"):
+    for name in ("settings-modal", "stats-modal", "teacher-setup"):
         marker = f"<!-- INCLUDE:{name} -->"
         partial = ROOT / "templates" / "partials" / f"{name}.html"
         if marker in html and partial.exists():

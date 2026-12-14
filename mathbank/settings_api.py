@@ -1,7 +1,9 @@
 """System settings, local version information and release checks for MathBank."""
 
+from functools import wraps
 import os
 import re
+import threading
 from typing import Optional
 
 from fastapi import APIRouter, Form
@@ -16,11 +18,25 @@ from mathbank.paths import ENV_FILE, PROJECT_ROOT
 from mathbank.processing_limits import public_processing_limits
 
 
+# Setup and advanced settings must not interleave a read/modify/write or
+# publish a partially updated view to each other.
+SETTINGS_LOCK = threading.RLock()
+
+
+def _serialized_settings(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with SETTINGS_LOCK:
+            return function(*args, **kwargs)
+    return wrapped
+
+
 def _relay_protocol_setting(key: str) -> str:
     value = os.getenv(key, "").strip().lower()
     return value if value in RELAY_API_PROTOCOLS else "auto"
 
 
+@_serialized_settings
 def get_settings():
     from mathbank.mineru_api import MINERU_API_DOCS, MINERU_HOMEPAGE, mineru_api_token, mineru_pdf_figures_enabled
 
@@ -110,6 +126,7 @@ def create_settings_router(*, get_env_file=lambda: ENV_FILE):
     router.get("/api/ai/usage")(get_ai_usage)
 
     @router.post("/api/settings/save")
+    @_serialized_settings
     def save_settings(
         deepseek_key: str = Form(""),
         siliconflow_key: str = Form(""),

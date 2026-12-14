@@ -25,7 +25,7 @@ def read_index():
         with open(index_path, 'r', encoding='utf-8') as f:
             html_content = f.read()
         partials_dir = _host.STATIC_DIR.parent / 'templates' / 'partials'
-        for partial_name in ('settings-modal', 'stats-modal'):
+        for partial_name in ('settings-modal', 'stats-modal', 'teacher-setup'):
             marker = f'<!-- INCLUDE:{partial_name} -->'
             partial_path = partials_dir / f'{partial_name}.html'
             if marker in html_content and partial_path.exists():

@@ -1,0 +1,50 @@
+<div id="teacherSetup" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="setupTitle" hidden>
+    <div class="setup-sheet" data-modal-surface>
+        <div class="setup-bar">
+            <div class="setup-brand"><img src="/static/favicon.png" alt="" width="32" height="32">MathBank</div>
+            <button type="button" id="setupSkip" data-modal-close>稍后设置</button>
+        </div>
+        <ol class="setup-steps" aria-label="设置进度">
+            <li aria-current="step">1　教材版本</li><li>2　AI 助手</li><li>3　确认设置</li>
+        </ol>
+        <h2 id="setupTitle" tabindex="-1">正在读取设置…</h2>
+        <div id="setupBookStep" hidden>
+            <p>按课本封面选择版本，题库会按这套教材的章节整理题目。</p>
+            <div id="setupBooks" class="setup-books" role="radiogroup" aria-label="教材版本"></div>
+            <p class="setup-tip" id="setupBookTip"></p>
+        </div>
+        <div id="setupAiStep" hidden>
+            <p>AI 可以识别截图、拆分试卷、辅助解题和分类。手动录题、查题和组卷都不需要 AI。</p>
+            <label for="setupProvider">选择 AI 服务平台（选填）</label>
+            <select id="setupProvider"></select>
+            <p class="setup-tip" id="setupKeepTip"></p>
+            <div id="setupCredentials" hidden>
+                <p id="setupModel" class="setup-tip"></p>
+                <label for="setupKey">服务密钥（API Key）</label>
+                <input type="password" id="setupKey" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="setupKeyHelp">
+                <p id="setupKeyHelp" class="setup-tip"></p>
+                <details id="setupHelp">
+                    <summary>怎样获取密钥？</summary>
+                    <p>登录所选平台，找到「API 密钥」或「API Keys」，创建并复制密钥，回到这里粘贴。不要填写登录密码。</p>
+                    <a id="setupLink" target="_blank" rel="noopener noreferrer"></a>
+                </details>
+                <p class="setup-tip">使用 AI 时，相关题文或图片会发送到所选平台，平台可能收费。请先去除学生姓名等个人信息。</p>
+            </div>
+        </div>
+        <div id="setupReviewStep" hidden>
+            <p>确认后应用到这台电脑上的题库。以后可从工作台重新打开向导。</p>
+            <dl class="setup-summary">
+                <div><dt>教材版本</dt><dd id="setupReviewBook"></dd></div>
+                <div><dt>AI 助手</dt><dd id="setupReviewAi"></dd></div>
+            </dl>
+            <p id="setupChangeNote" class="setup-tip"></p>
+            <label id="setupReplaceWarning" hidden><input id="setupReplace" type="checkbox"> 我已备份自定义目录，确认切换</label>
+            <p id="setupAiNote" class="setup-tip"></p>
+        </div>
+        <p id="setupError" role="alert" hidden></p>
+        <div class="setup-actions">
+            <button type="button" id="setupBack" hidden>上一步</button>
+            <button type="button" id="setupNext" hidden>下一步</button>
+        </div>
+    </div>
+</div>

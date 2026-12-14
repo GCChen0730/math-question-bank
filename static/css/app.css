@@ -6445,6 +6445,64 @@ html.dark .glass-tab-item.active {
 #appContentShell > header.glass-panel { background: var(--rail-surface) !important; }
 .dark body { background-image: none !important; }
 
+/* First-run teacher setup uses the same paper and ink as the dashboard. */
+.dashboard-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#teacherSetupOpen, #teacherSetup button, #teacherSetup select, #teacherSetup input[type=password] {
+    min-height: 44px; padding: 9px 16px; border: 1px solid var(--control-edge); border-radius: 10px;
+    color: var(--text-primary); background: var(--workspace-surface); font: inherit;
+}
+#teacherSetupOpen { font-size: 14px; font-weight: 600; }
+#teacherSetupOpen i { margin-right: 5px; color: var(--action-ink); }
+#teacherSetupOpen:hover, #teacherSetup button:hover { background: var(--surface-hover); }
+#teacherSetup[hidden], #teacherSetup [hidden] { display: none !important; }
+#teacherSetup {
+    position: fixed; inset: 0; z-index: 90; overflow: auto; overscroll-behavior: contain;
+    display: flex; padding: clamp(16px, 5vh, 60px) 16px; color: var(--text-primary);
+    background: var(--workspace-canvas); font-size: 16px; line-height: 1.6;
+}
+#teacherSetup .setup-sheet {
+    width: min(100%, 680px); margin: auto; padding: clamp(22px, 4vw, 46px); border-radius: 20px;
+    border: 1px solid var(--workspace-border); background: var(--workspace-surface); box-shadow: 0 12px 36px #3028200a;
+}
+.setup-bar, .setup-actions, .setup-brand { display: flex; align-items: center; gap: 10px; }
+.setup-bar { justify-content: space-between; }
+.setup-brand { font-size: 20px; font-weight: 700; letter-spacing: -.03em; }
+#teacherSetup #setupSkip { padding-inline: 6px; border-color: transparent; font-size: 14px; color: var(--text-secondary); }
+.setup-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 24px 0 30px; }
+.setup-steps li { border-top: 3px solid var(--workspace-border); padding-top: 9px; font-size: 14px; color: var(--text-secondary); }
+.setup-steps li[aria-current], .setup-steps li.done { border-color: var(--action-ink); }
+.setup-steps li[aria-current] { color: var(--action-ink); font-weight: 700; }
+#teacherSetup h2 { font-size: clamp(22px, 3vw, 30px); font-weight: 700; line-height: 1.35; outline: none; }
+#teacherSetup p { margin-top: 10px; color: var(--text-secondary); overflow-wrap: anywhere; }
+#teacherSetup .setup-tip { font-size: 14px; }
+.setup-books { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 24px 0 18px; }
+.setup-books label { display: flex; gap: 10px; align-items: center; cursor: pointer; min-height: 66px; padding: 12px; border: 1px solid var(--workspace-border); border-radius: 12px; }
+.setup-books label.selected { border-color: var(--action-ink); background: rgba(var(--brand-500-rgb), .08); font-weight: 600; }
+#setupReplaceWarning { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; color: var(--review-ink); }
+#teacherSetup input[type=checkbox], #teacherSetup input[type=radio] { accent-color: var(--action-ink); width: 18px; height: 18px; flex-shrink: 0; }
+#setupAiStep label { display: block; margin: 18px 0 6px; font-weight: 600; }
+#teacherSetup select, #teacherSetup input[type=password] { width: 100%; min-width: 0; }
+#teacherSetup summary, #teacherSetup a { color: var(--action-ink); cursor: pointer; line-height: 44px; font-weight: 600; font-size: 14px; }
+#teacherSetup a { text-decoration: underline; }
+#teacherSetup details p { margin-top: 0; font-size: 14px; }
+.setup-summary { margin: 22px 0; }
+.setup-summary > div { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--workspace-border); padding: 14px 0; }
+.setup-summary dt { flex-shrink: 0; color: var(--text-secondary); }
+.setup-summary dd { overflow-wrap: anywhere; text-align: right; font-weight: 600; }
+#teacherSetup #setupError { color: var(--review-ink); font-weight: 600; }
+.setup-actions { margin-top: 28px; justify-content: space-between; }
+#teacherSetup #setupNext { margin-left: auto; font-weight: 600; color: var(--action-on-fill); background: var(--action-fill); border-color: transparent; padding-inline: 24px; }
+#teacherSetup #setupNext:hover { filter: brightness(.94); }
+#teacherSetup :is(input, select, summary, a, button):focus-visible, #teacherSetupOpen:focus-visible { outline: 3px solid var(--action-ink); outline-offset: 3px; }
+@media (max-width: 560px) {
+    #teacherSetup { padding: 0; background: var(--workspace-surface); }
+    #teacherSetup .setup-sheet { border: 0; box-shadow: none; margin: 0 auto; padding: 20px 18px calc(24px + env(safe-area-inset-bottom, 0px)); }
+    .setup-books { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .setup-books label { padding: 10px; gap: 7px; min-height: 58px; }
+    .setup-steps li { font-size: 13px; }
+    #teacherSetup #setupNext { padding-inline: 16px; }
+}
+
 /* Brand-tinted badges and inline actions sit on dark paper, unlike filled buttons. */
 .dark :is(.bank-question-badges, #paperBadges, .bank-document-body, #paperQuestionStream)
     :is(.text-brand-500, .text-brand-600, .text-brand-700),

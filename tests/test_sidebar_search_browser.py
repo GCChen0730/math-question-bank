@@ -67,6 +67,7 @@ def search_browser(tmp_path_factory):
             browser.command("open", url)
             browser.command("set", "viewport", "1600", "1100")
             browser.command("wait", "--fn", "document.body.dataset.workspace === 'dashboard'")
+            browser.evaluate("document.getElementById('setupSkip').click(); true")
             pid_file = Path.home() / ".agent-browser" / f"{browser.session}.pid"
             owned_pids.add(int(pid_file.read_text().strip()))
             processes = _processes()

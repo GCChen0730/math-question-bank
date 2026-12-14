@@ -128,7 +128,7 @@ def browser(tmp_path_factory):
             browser.command("open", url)
             browser.command("set", "viewport", "1600", "1100")
             browser.command("wait", "--fn", "typeof window.renderPaperCanvas === 'function'")
-            browser.evaluate("window.selectWorkspace('paper', '组卷排版工作台'); true")
+            browser.evaluate("document.getElementById('setupSkip').click(); window.selectWorkspace('paper', '组卷排版工作台'); true")
             browser.command("wait", "--fn", "!!document.getElementById('a4PaperPreviewSheet') && !window.PaperStore.cartQuestionLoad.loading")
             browser.evaluate((ROOT / "tests" / "browser_preview_fixture.js").read_text())
             yield browser

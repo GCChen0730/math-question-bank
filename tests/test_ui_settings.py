@@ -67,6 +67,8 @@ def test_index_route_serves_visibility_and_keeps_other_workspaces(monkeypatch, e
     assert "INCLUDE:" not in html
     assert html.count('id="settingsModal"') == 1
     assert html.count('id="statsModal"') == 1
+    assert html.count('id="teacherSetup"') == 1
+    assert html.count('id="teacherSetupOpen"') == 1
     script_sources = re.findall(r'src="/static/js/([^"]+)"', html)
     assert script_sources
     assert all("?v=" in source for source in script_sources)

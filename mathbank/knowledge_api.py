@@ -6,7 +6,10 @@ the live ``_host`` binding so ``monkeypatch main.X`` interception is preserved.
 """
 from fastapi import APIRouter
 from fastapi import BackgroundTasks
-from fastapi import Depends
+from fastapi import Depends, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from mathbank import teacher_setup
 from typing import Optional
 from sqlalchemy.orm import Session
 from mathbank.database import get_db
@@ -20,6 +23,27 @@ def bind_host(host) -> None:
     """Register the main module for late-bound name resolution in route bodies."""
     global _host
     _host = host
+
+@router.get('/api/setup')
+def get_teacher_setup(db: Session = Depends(get_db)):
+    try:
+        state = teacher_setup.read_setup(_host, db)
+        return JSONResponse(state, headers={'Cache-Control': 'no-store'})
+    except Exception:
+        return JSONResponse({'message': '无法读取本机配置，请稍后重试。'}, status_code=500)
+
+
+@router.post('/api/setup')
+async def save_teacher_setup(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    # Do not let validation errors echo a submitted key in FastAPI's 422 body.
+    try:
+        payload = await teacher_setup.read_payload(request)
+        return await run_in_threadpool(teacher_setup.save_setup, _host, db, background_tasks, payload)
+    except teacher_setup.SetupError as exc:
+        return JSONResponse({'message': exc.message}, status_code=exc.status_code)
+    except Exception:
+        return JSONResponse({'message': '初始化保存失败，请刷新后核对配置。'}, status_code=500)
+
 
 @router.get('/api/knowledge-points')
 def knowledge_point_catalog(q: str='', version_code: Optional[str]=None, compulsory: str='', chapter: str='', knowledge: str='', limit: int=700, offset: int=0, db: Session=Depends(get_db)):
