@@ -20,7 +20,7 @@ from mathbank.paths import SCHEMA_SNAPSHOT_DIR
 from mathbank.sub_knowledge import normalize_sub_knowledge
 
 
-LATEST_SCHEMA_VERSION = 16
+LATEST_SCHEMA_VERSION = 17
 LEGACY_REQUIRED_TABLES = {
     "questions",
     "question_curriculums",
@@ -29,7 +29,7 @@ LEGACY_REQUIRED_TABLES = {
 }
 KNOWLEDGE_POINT_TABLES = {"knowledge_points", "knowledge_point_curriculums", "question_knowledge_points"}
 QUESTION_REFERENCE_TABLES = {"question_source_labels", "question_references"}
-REQUIRED_TABLES = LEGACY_REQUIRED_TABLES | {"question_fingerprints", "question_sub_knowledge", "document_import_receipts", "library_import_receipts"} | KNOWLEDGE_POINT_TABLES | QUESTION_REFERENCE_TABLES
+REQUIRED_TABLES = LEGACY_REQUIRED_TABLES | {"question_fingerprints", "question_sub_knowledge", "document_import_receipts", "library_import_receipts", "question_revisions"} | KNOWLEDGE_POINT_TABLES | QUESTION_REFERENCE_TABLES
 
 V6_QUESTION_FINGERPRINT_COLUMNS = {
     "question_id",
@@ -615,6 +615,30 @@ def _validate_library_import_receipts(connection) -> None:
         raise RuntimeError("分享包导入记录表的字段或主键无效")
 
 
+def _validate_question_revisions(connection) -> None:
+    inspector = inspect(connection)
+    table = 'question_revisions'
+    columns = {col['name'] for col in inspector.get_columns(table) if not col['nullable']}
+    version = next((col for col in inspector.get_columns('questions') if col['name'] == 'revision'), None)
+    fk = inspector.get_foreign_keys(table)
+    if (not version or version['nullable'] or str(version['type']) != 'INTEGER'
+            or not {'question_id', 'revision', 'snapshot_json', 'created_at'} <= columns
+            or inspector.get_pk_constraint(table)['constrained_columns'] != ['question_id', 'revision']
+            or not any(key['constrained_columns'] == ['question_id']
+                       and key['referred_table'] == 'questions' and key['referred_columns'] == ['id']
+                       and key['options'].get('ondelete') == 'CASCADE' for key in fk)):
+        raise RuntimeError('题目修订表结构无效，已停止操作')
+
+
+def _ensure_question_revisions(connection) -> None:
+    from mathbank.database import QuestionRevision
+
+    if not any(col['name'] == 'revision' for col in inspect(connection).get_columns('questions')):
+        connection.exec_driver_sql('ALTER TABLE questions ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
+    QuestionRevision.__table__.create(bind=connection, checkfirst=True)
+    _validate_question_revisions(connection)
+
+
 def _ensure_library_import_receipts(connection) -> None:
     from mathbank.database import LibraryImportReceipt
 
@@ -993,6 +1017,7 @@ def _rebuild_relationship_tables(engine: Engine) -> dict[str, int]:
             question_reference_stats = _ensure_question_reference_tables(connection)
             question_order_stats = _ensure_question_order_schema(connection)
             _ensure_library_import_receipts(connection)
+            _ensure_question_revisions(connection)
             added_question_fingerprints = _ensure_question_fingerprint_table(connection)
             _validate_figure_layout_schema(connection)
 
@@ -1041,6 +1066,7 @@ def _upgrade_derived_schema(engine: Engine) -> dict[str, int]:
             stats.update(_ensure_question_reference_tables(connection))
             stats.update(_ensure_question_order_schema(connection))
             _ensure_library_import_receipts(connection)
+            _ensure_question_revisions(connection)
             stats["added_question_fingerprints"] = (
                 _ensure_question_fingerprint_table(connection)
             )
@@ -1118,6 +1144,7 @@ def _upgrade_v6_or_v7_fingerprint_schema(
             question_reference_stats = _ensure_question_reference_tables(connection)
             question_order_stats = _ensure_question_order_schema(connection)
             _ensure_library_import_receipts(connection)
+            _ensure_question_revisions(connection)
             _validate_figure_layout_schema(connection)
             connection.exec_driver_sql(f"PRAGMA user_version={LATEST_SCHEMA_VERSION}")
             connection.exec_driver_sql("COMMIT")
@@ -1163,6 +1190,7 @@ def migrate_database(
             _validate_question_reference_schema(connection)
             _validate_document_import_receipts(connection)
             _validate_library_import_receipts(connection)
+            _validate_question_revisions(connection)
             _validate_question_order_schema(connection)
         return {"from_version": current, "to_version": current, "backup": None}
 

@@ -1128,6 +1128,7 @@ clear_temp_crops = ai_tools_api.clear_temp_crops  # 兼容 main.clear_temp_crops
 # ----------------- Paper Generation API Endpoints -----------------
 
 app.include_router(create_paper_router(
+    get_question_types=lambda: METADATA_CACHE.get("question_types", []),
     get_active_version_code=get_active_version_code,
     schedule_database_export=schedule_database_export,
 ))

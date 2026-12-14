@@ -93,6 +93,31 @@ def test_draft_save_uses_cas_and_returns_current_revision_on_conflict(api):
     assert api.store.get_draft(api.project_id)["payload"]["questions"][0]["content"] == "人工校对"
 
 
+def test_retention_is_separate_from_draft_revision_and_guards_stale_release(api):
+    def change(keep, revision, version):
+        return api.client.put(url(api, '/retention'), json={
+            'keep': keep, 'expected_revision': revision, 'expected_retention_version': version})
+
+    assert change(1, 0, 0).status_code == change(True, False, 0).status_code == 400
+    assert change(True, 0, 0).json()['retention'] == 'pinned'
+    api.now[0] += 8 * 86400
+    assert not api.store.cleanup()['deleted_projects']
+    assert api.client.get('/api/document-projects').json()['projects'][0]['revision'] == 0
+    assert change(False, 0, 0).status_code == 409
+    saved = api.service.save_draft(api.project_id, draft(), 0)
+    assert saved['retention'] == 'pinned'
+    assert change(False, 0, 1).status_code == 409
+    released = change(False, 1, 1).json()
+    assert released['retention'] == 'temporary' and released['revision'] == 1
+    assert released['expires_at'] == api.now[0] + 7 * 86400
+    assert 'draft' not in released and api.dispatched == []
+    saved = api.service.save_draft(api.project_id, draft('第二次校对'), 1)
+    assert saved['retention'] == 'edited'
+    api.now[0] += 8 * 86400
+    assert not api.store.cleanup()['deleted_projects']
+    assert api.client.delete(url(api)).status_code == 200
+
+
 def test_same_text_fork_does_not_inherit_saved_card_or_baseline_status(api):
     card = {"content": "完全相同题文", "answer_markdown": "D", "saved": True,
             "savedSnapshot": {"content": "完全相同题文"}, "saved_id": 123,

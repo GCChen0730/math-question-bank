@@ -140,6 +140,15 @@ class LibraryImportReceipt(Base):
     question_count = Column(Integer, nullable=False)
 
 
+class QuestionRevision(Base):
+    """Previous editor state, committed atomically with the replacement."""
+    __tablename__ = "question_revisions"
+    question_id = Column(Integer, ForeignKey("questions.id", ondelete="CASCADE"), primary_key=True)
+    revision = Column(Integer, primary_key=True)
+    snapshot_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=_utcnow_naive)
+
+
 class Question(Base):
     __tablename__ = "questions"
     __table_args__ = (
@@ -150,6 +159,7 @@ class Question(Base):
     )
 
     id = Column(Integer, primary_key=True, index=True)
+    revision = Column(Integer, nullable=False, default=1, server_default="1")
     display_order = Column(Integer, nullable=True)
     content = Column(Text, nullable=False)  # 题干 (LaTeX + markdown)
     question_type = Column(String(50), default="single_choice", index=True)  # single_choice, multi_choice, fill_in_blank, detailed_answer
@@ -272,8 +282,12 @@ class Question(Base):
         )
 
     def to_dict(self, version_code: str | None = None, *, sub_knowledge=None):
+        return self.editor_snapshot(version_code, sub_knowledge=sub_knowledge)
+
+    def editor_snapshot(self, version_code=None, *, sub_knowledge=None):
         return {
             "id": self.id,
+            "revision": self.revision,
             "content": self.content,
             "question_type": self.question_type,
             "category_compulsory": self.category_compulsory,
@@ -306,6 +320,7 @@ class Question(Base):
     ):
         return {
             "id": self.id,
+            "revision": self.revision,
             "content": self.content,
             "question_type": self.question_type,
             "category_compulsory": self.category_compulsory,

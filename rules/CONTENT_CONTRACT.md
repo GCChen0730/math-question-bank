@@ -9,6 +9,8 @@
 - 预览与导出共用同一套 Python 规则（`image_layout`、`fillin`、`math_markdown`、`markdown_tables`、`geometry_symbols`、`content_locks`），前端 `ImageLayoutTools` 等必须与 Python 端一致。
 - 修复只作用于今后主动触发的新内容，**不批量迁移历史题**。
 
+- 待核对筛选 `quality` 只在查询时判断：`missing_answer`/`missing_source` 按去除首尾空白后字段为空，`suggested_points` 有任一建议知识点，`missing_main` 缺少已确认主知识点。草稿端语义相同。缺项不等于错题，不自动采纳、改写或降级。来源筛选中 `%`、`_` 按字面量检索。
+
 ## 2. 题型与结构
 
 - 选择题选项统一为 `\begin{choices}` + `\item`，剥离原 A./B./C./D. 标号；填空统一 `\fillin`；`normalize_fillin_macro` 只处理明确的裸下划线、连续转义下划线与赋值语境短空线，保留显式 `\fillin` 参数、非空数学下划线与代码/URL。

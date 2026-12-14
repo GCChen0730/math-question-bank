@@ -74,6 +74,8 @@ def serialize_exchange_questions(db, questions, active_version):
         mappings = mappings_by_question.get(question.id, [])
         active = next((mapping for mapping in mappings if mapping["version_code"] == active_version), None)
         payload = question.to_dict(version_code=active_version, sub_knowledge=active["sub_knowledge"] if active else [])
+        # Editor baselines belong to one database, not to share packages or JSON exchange.
+        payload.pop('revision', None)
         point_payloads = []
         for row in question.knowledge_points:
             if row.point_code not in point_definitions:

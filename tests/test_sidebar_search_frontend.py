@@ -112,6 +112,16 @@ tick();assert.equal(requests.length,2);
 """)
 
 
+def test_quality_queue_does_not_change_editor_or_leak_to_clear():
+    _run(r"""
+nodes.filterQuality=new Element('missing_answer');
+currentBankPage=4;runSidebarSearchImmediately();
+assert.equal(parameters().get('quality'),'missing_answer');assert.equal(parameters().get('page'),'1');
+nodes.filterQuality.value='';runSidebarSearchImmediately();
+assert.equal(parameters().has('quality'),false);
+""")
+
+
 def test_clear_enter_filters_paging_and_tab_changes_cancel_pending_keyword():
     _run(r"""
 input('pending');input('');

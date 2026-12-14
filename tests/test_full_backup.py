@@ -530,6 +530,8 @@ def test_restore_rejects_future_schema_before_replacing_current_database(tmp_pat
             "compulsory TEXT NOT NULL, chapter TEXT NOT NULL, knowledge TEXT NOT NULL, "
             "position INTEGER NOT NULL)"
         )
+        connection.execute('ALTER TABLE papers ADD COLUMN metadata_json TEXT')
+        connection.execute('CREATE TABLE question_revisions (question_id INTEGER, revision INTEGER, snapshot_json TEXT NOT NULL)')
         # Unknown future schemas still include the supported data tables;
         # restore rejects their newer version before replacing current data.
         for table in ("knowledge_points", "knowledge_point_curriculums", "question_knowledge_points"):

@@ -153,7 +153,7 @@
             const label = document.getElementById('bankFilterToggleText');
             const clear = document.getElementById('clearBankFiltersBtn');
             if (!label || !clear) return;
-            const selected = ['filterCompulsory', 'filterChapter', 'filterKnowledge', 'filterType', 'filterDifficulty', 'filterSource']
+            const selected = ['filterCompulsory', 'filterChapter', 'filterKnowledge', 'filterType', 'filterDifficulty', 'filterQuality', 'filterSource']
                 .map(id => document.getElementById(id)).filter(element => element && element.value);
             const subdivisions = getFilterSubKnowledge();
             const searchRules = getBankSearchRules();
@@ -174,7 +174,7 @@
             KnowledgePointState.setFilter('bank', {knowledge_point_codes: [], knowledge_point_mode:'any',
                 knowledge_point_role:'main', knowledge_point_status:'all', knowledge_point_unlabeled:false});
             renderKnowledgePointPicker('bank');
-            ['filterCompulsory', 'filterChapter', 'filterKnowledge', 'filterType', 'filterDifficulty', 'filterSource'].forEach(id => {
+            ['filterCompulsory', 'filterChapter', 'filterKnowledge', 'filterType', 'filterDifficulty', 'filterQuality', 'filterSource'].forEach(id => {
                 const element = document.getElementById(id);
                 if (element) element.value = '';
             });
@@ -328,6 +328,7 @@
         function finishCloseQuestionEditorModal() {
             const modal = document.getElementById('editorSection');
             if (!modal || modal.classList.contains('hidden')) return;
+            closeEditorHistory();
             modal.classList.add('hidden');
             modal.setAttribute('aria-hidden', 'true');
             document.body.classList.remove('question-editor-open');

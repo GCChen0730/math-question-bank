@@ -125,6 +125,32 @@ def test_wildcards_are_literal_and_udf_only_runs_for_raw_candidates(search_db):
     assert calls == ["题干 ![可见说明](/static/uploads/body2348.png)"]
 
 
+def test_quality_queue_filters_before_paging(client, db_session):
+    from mathbank.database import Question, QuestionKnowledgePoint, KnowledgePoint
+
+    point = KnowledgePoint(code='filter-test', name='A', original_name='A', source='test')
+    questions = [Question(content='test', source='a%_', answer_markdown=' \n\u3000'),
+                 Question(content='test', source='abc', answer_markdown='answer'),
+                 Question(content='test', source='\t', answer_markdown='')]
+    for q, role, status in zip(questions, ['main', 'main', 'auxiliary'], ['suggested', 'confirmed', 'confirmed']):
+        q.knowledge_points = [QuestionKnowledgePoint(point=point, role=role, status=status)]
+    db_session.add_all(questions)
+    db_session.commit()
+
+    def page(quality, **params):
+        result = client.get('/api/questions', params=dict(page=1, page_size=1, quality=quality, **params))
+        assert result.status_code == 200
+        return result.json()
+
+    assert page('missing_answer')['total'] == 2
+    assert page('missing_answer', source='%_')['items'][0]['id'] == questions[0].id
+    assert page('missing_main', source='%_')['total'] == 1
+    assert page('missing_main', q='test')['total'] == 2
+    assert page('suggested_points')['total'] == 1
+    assert page('missing_source')['items'][0]['id'] == questions[2].id
+    assert client.get('/api/questions?quality=bad').status_code == 400
+
+
 def test_search_does_not_modify_raw_question_fields_or_assets(search_db):
     from sqlalchemy import text
 

@@ -379,6 +379,9 @@ class DocumentProjectStore:
             if (not isinstance(manifest, dict) or manifest.get("schema") != 1
                     or manifest.get("project_id") != directory.name
                     or type(manifest.get("revision")) is not int or manifest["revision"] < 0
+                    or manifest.get("retention", "temporary") not in ("temporary", "edited", "pinned")
+                    or type(manifest.get("retention_version", 0)) is not int
+                    or manifest.get("retention_version", 0) < 0
                     or not isinstance(manifest.get("stages"), dict)
                     or not isinstance(manifest.get("task_parts"), dict)
                     or not isinstance(manifest.get("temp_assets"), list)
@@ -454,12 +457,19 @@ class DocumentProjectStore:
         manifest["total_bytes"] = sum(row.get("bytes", 0) for row in receipts if isinstance(row, dict))
         self._write(directory, "manifest.json", self._encode(manifest, self.MAX_MANIFEST_BYTES))
 
+    @staticmethod
+    def _retention(manifest):
+        # Older manifests did not distinguish an edited draft from the first
+        # machine draft. Keep ambiguous drafts, but not a baseline alone.
+        return manifest.get("retention", "edited" if manifest.get("draft") else "temporary")
+
     def _metadata(self, manifest):
         keys = ("project_id", "filename", "title", "source_sha256", "source_bytes", "revision",
                 "created_at", "last_used", "expires_at", "status", "task_id", "options",
                 "curriculum_sha256", "question_count", "total_bytes")
         result = {key: deepcopy(manifest.get(key)) for key in keys}
-        result.update(has_draft=bool(manifest.get("draft")), has_baseline=bool(manifest.get("baseline")),
+        result.update(retention=self._retention(manifest), retention_version=manifest.get("retention_version", 0),
+                      has_draft=bool(manifest.get("draft")), has_baseline=bool(manifest.get("baseline")),
                       stage_count=len(manifest["stages"]), last_used_at=manifest["last_used"])
         return result
 
@@ -565,7 +575,8 @@ class DocumentProjectStore:
                             "read_only": True, "recovery_warning": "工程状态异常，已保留文件。", "last_used": 0}
             except ProjectNotFound:
                 continue
-            if include_expired or metadata.get("status") == "corrupt" or metadata["expires_at"] > now:
+            if (include_expired or metadata.get("status") == "corrupt"
+                    or metadata["retention"] != "temporary" or metadata["expires_at"] > now):
                 result.append(metadata)
         return sorted(result, key=lambda row: row["last_used"], reverse=True)[:limit]
 
@@ -585,6 +596,23 @@ class DocumentProjectStore:
     def touch(self, project_id):
         with self._locked(project_id) as directory:
             manifest = self._manifest(directory)
+            self._renew(manifest)
+            self._save_manifest(directory, manifest)
+            return self._metadata(manifest)
+
+    def set_retention(self, project_id, keep, expected_revision, expected_retention_version):
+        """Change expiry policy without advancing the draft/import revision."""
+        if (type(keep) is not bool or type(expected_revision) is not int or expected_revision < 0
+                or type(expected_retention_version) is not int or expected_retention_version < 0):
+            raise DocumentProjectError("工程保留设置或预期版本无效。")
+        with self._locked(project_id) as directory:
+            manifest = self._manifest(directory)
+            if (manifest["revision"] != expected_revision
+                    or manifest.get("retention_version", 0) != expected_retention_version):
+                raise ProjectConflict("工程或保留设置已变化，请刷新后重试。", current_revision=manifest["revision"])
+            manifest["retention"] = "pinned" if keep else "temporary"
+            manifest["retention_version"] = expected_retention_version + 1
+            # Releasing an old protected draft starts a fresh grace period.
             self._renew(manifest)
             self._save_manifest(directory, manifest)
             return self._metadata(manifest)
@@ -669,7 +697,7 @@ class DocumentProjectStore:
                        {"questions": [], "paperTitle": manifest["title"], "pageImages": [], "pageNumbers": [], "diagnostics": {}})
             return {"revision": manifest["revision"], "payload": payload, "metadata": self._metadata(manifest)}
 
-    def save_draft(self, project_id, payload, expected_revision):
+    def save_draft(self, project_id, payload, expected_revision, *, initial_machine=False):
         self._validate_draft(payload)
         if type(expected_revision) is not int or expected_revision < 0:
             raise DocumentProjectError("工作稿修订号无效。")
@@ -678,6 +706,11 @@ class DocumentProjectStore:
             if manifest["revision"] != expected_revision:
                 raise ProjectConflict("工程工作稿已被更新，请保留当前编辑并重新载入。", current_revision=manifest["revision"])
             before = deepcopy(manifest)
+            retention = self._retention(manifest)
+            if retention == "temporary" and not (initial_machine and expected_revision == 0):
+                retention = "edited"
+                manifest["retention_version"] = manifest.get("retention_version", 0) + 1
+            manifest["retention"] = retention
             manifest["draft"] = self._put_blob(directory, payload, "draft", manifest.get("draft"), limit=self.MAX_DRAFT_BYTES)
             manifest["revision"] += 1
             manifest["title"] = payload.get("paperTitle", manifest["title"])
@@ -798,7 +831,7 @@ class DocumentProjectStore:
             active = {value for value in active if isinstance(value, str)}
             if manifest.get("task_id") in active:
                 raise ProjectConflict("工程仍有活跃解析任务，不能删除。")
-            if expired_only and manifest["expires_at"] > self._now():
+            if expired_only and (self._retention(manifest) != "temporary" or manifest["expires_at"] > self._now()):
                 return None
             self._verify_all(directory, manifest)
             trash = self.root / ".trash"

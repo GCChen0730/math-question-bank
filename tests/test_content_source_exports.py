@@ -197,7 +197,8 @@ def test_existing_bundle_api_uses_catalog_aware_packager_without_duplicate_files
                  "create_full_bundle_zip_package": paper.create_full_bundle_zip_package,
                  "Response": Response, "JSONResponse": JSONResponse, "PaperExportValidationError": ValueError, "re": re}
     namespace["_host"] = type("_HostView", (), {"__getattr__": lambda self, k: namespace[k]})()
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "paper_export_api.py", "exec"), namespace)
+    source = next(n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == '_export_source')
+    exec(compile(ast.Module(body=[source, node], type_ignores=[]), "paper_export_api.py", "exec"), namespace)
     result = namespace["export_paper_bundle"]({"title": "验证", "paper_type": "exam_19", "questions": [{"id": 77}]}, db=None)
     assert result.status_code == 200
     with zipfile.ZipFile(BytesIO(result.body)) as archive:

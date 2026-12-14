@@ -431,6 +431,15 @@
                                 </select>
                             </label>
 
+                            <label>待核对
+                                <select id="filterQuality" aria-label="待核对" class="glass-select text-xs min-h-[44px] rounded-xl" onchange="runSidebarSearchImmediately()">
+                                    <option value="">全部题目</option>
+                                    <option value="missing_answer">缺少答案与解析</option>
+                                    <option value="missing_source">缺少来源</option>
+                                    <option value="suggested_points">有待确认知识点</option>
+                                    <option value="missing_main">未确认主知识点</option>
+                                </select>
+                            </label>
                             <div class="bank-filter-source" id="filterSourceContainer">
                                 <label for="filterSource">来源</label>
                                 <div class="relative flex-1">
@@ -572,6 +581,19 @@
             </nav>
 
             <div class="question-editor-modal-body bank-editor-content p-6 max-w-4xl mx-auto w-full">
+                <div id="editorRevisionTools" class="hidden mb-3 text-sm">
+                    <p id="editorRevisionNotice" role="alert" class="hidden editor-validation-hint"></p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="editorHistoryToggle" class="glass-btn min-h-[44px] rounded-xl px-3" aria-expanded="false" aria-controls="editorHistory" onclick="toggleEditorHistory()">历史版本</button>
+                        <button type="button" id="editorRevisionDraft" class="hidden glass-btn min-h-[44px] rounded-xl px-3" onclick="saveCurrentToDrafts()">暂存至草稿箱</button>
+                    </div>
+                    <section id="editorHistory" class="hidden mt-2 p-3 space-y-3 rounded-xl border border-slate-200" aria-label="题目历史版本">
+                        <p>只载入题干、答案解析、教师评析、配图与布局。保留当前题型、分类、知识点、来源、难度、标签和关联。核对后点击「保存」才会写入题库。</p>
+                        <p id="editorHistoryStatus" role="status"></p>
+                        <div id="editorHistoryList" class="space-y-2"></div>
+                        <button type="button" id="editorHistoryMore" class="hidden glass-btn min-h-[44px] rounded-xl px-3">加载更早版本</button>
+                    </section>
+                </div>
                 <p id="editorValidationHint" class="editor-validation-hint" role="status">题干、学段与章节为必填项。</p>
 
                 <!-- 1. Metadata / Classification Info - Compact Layout -->

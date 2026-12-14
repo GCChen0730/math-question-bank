@@ -110,7 +110,7 @@ def _delete_impact(db, question, paper_totals, question_types):
     )
     revision_data = [
         question.id, question.created_at.isoformat() if question.created_at else None,
-        question.content, question.answer_markdown, question.review, question.source,
+        question.content, question.answer_markdown, question.review, question.source, question.revision,
         papers, [tuple(row) for row in references],
     ]
     revision = hashlib.sha256(
@@ -175,7 +175,7 @@ def create_question_delete_router(*, get_question_types, delete_unreferenced_ass
             raise
         except Exception as exc:
             db.rollback()
-            raise HTTPException(status_code=400, detail=f"删除题目失败: {exc}") from exc
+            raise HTTPException(status_code=400, detail="删除题目失败，请刷新后重试。") from exc
 
         # Storage cleanup remains best-effort after the database commit.
         try:

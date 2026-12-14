@@ -443,7 +443,8 @@
 
                     <div class="paper-primary-actions">
                         <button type="button" onclick="window.clearCart()" ${cart.length ? '' : 'disabled'} class="glass-btn paper-clear-action" title="清空当前已选题目"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span>清空卷面</span></button>
-                        <button type="button" onclick="savePaperToDb()" ${cart.length ? '' : 'disabled'} class="glass-btn-primary" title="保存当前试卷至本地数据库"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><span>保存试卷</span></button>
+                        <button type="button" onclick="savePaperToDb()" ${cart.length ? '' : 'disabled'} class="glass-btn-primary" title="保存动态卷，内容跟随题库更新"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><span>保存试卷</span></button>
+                        <button type="button" onclick="savePaperToDb(true)" ${cart.length ? '' : 'disabled'} class="glass-btn" style="grid-column: 1 / -1" title="独立保存当前题库内容及排版，不随改题或删题变化"><i class="fa-solid fa-box-archive" aria-hidden="true"></i><span>只读归档</span></button>
                     </div>
                     <div class="paper-export-actions">
                         <button type="button" onclick="printPaperLayout()" ${totalCount > 0 && !cartIncomplete ? '' : 'disabled'} class="glass-btn paper-edit-print" title="打印当前 A4 排版，也可在打印对话框中另存为 PDF"><i class="fa-solid fa-print" aria-hidden="true"></i><span>按卷面打印</span></button>

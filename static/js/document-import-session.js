@@ -23,6 +23,7 @@
     let projectList = [];
     let projectListLoading = false;
     const deletingProjects = new Set();
+    const changingRetention = new Set();
     const deletedProjects = new Set();
     const pendingProjectRequests = new Map();
     let sourcePagesLoading = false;
@@ -61,7 +62,7 @@
         // Existing PDF archives remain on disk, but this session has no
         // project identity or durable correction/resume contract.
         ['projectId', 'projectRevision', 'projectRevisionReceipt', 'projectSaveStatus', 'projectError',
-            'projectLocalDirty', 'projectSourcePageCount', 'expiresAt', 'lastUsedAt', 'totalBytes', 'page_edits']
+            'projectLocalDirty', 'projectSourcePageCount', 'expiresAt', 'lastUsedAt', 'retention', 'retentionVersion', 'totalBytes', 'page_edits']
             .forEach(key => delete state[key]);
         if (!partialPdfCheckpoint() && !pdfSplitCanRetry()) state.canResume = false;
         return true;
@@ -570,7 +571,7 @@
         const draft = clone(state || {});
         draft.diagnostics = clone(state?.acceptedDiagnostics || null);
         ['projectId', 'projectRevision', 'projectRevisionReceipt', 'projectSaveStatus', 'projectError', 'projectLocalDirty',
-            'lastUsedAt', 'expiresAt', 'totalBytes', 'phase', 'log', 'updatedAt', 'taskId', 'clientRequestId',
+            'lastUsedAt', 'expiresAt', 'retention', 'retentionVersion', 'totalBytes', 'phase', 'log', 'updatedAt', 'taskId', 'clientRequestId',
             'documentType', 'canResume', 'error', 'sourceAvailable', 'partial', 'acceptedDiagnostics', 'localDraftPreviewTaskId',
             'projectSourcePageCount'].forEach(key => delete draft[key]);
         return draft;
@@ -610,7 +611,7 @@
                 if (state !== owner || sessionEpoch !== epoch) return false;
                 owner.projectRevision = response.revision;
                 delete owner.projectRevisionReceipt;
-                owner.lastUsedAt = response.last_used_at;owner.expiresAt = response.expires_at;
+                updateRetention(owner, response);
                 lastServerDraft = snapshot;
                 owner.projectLocalDirty = editSerial !== serial || JSON.stringify(draftSnapshot()) !== snapshot;
                 owner.projectSaveStatus = owner.projectLocalDirty ? 'local' : 'saved';
@@ -620,7 +621,7 @@
                     // leave the list showing its earlier three-card result.
                     listed.question_count = Number.isSafeInteger(response.question_count)
                         ? response.question_count : draft.questions.length;
-                    ['total_bytes', 'last_used_at', 'last_used', 'expires_at', 'revision', 'status'].forEach(key => {
+                    ['total_bytes', 'last_used_at', 'last_used', 'expires_at', 'revision', 'status', 'retention', 'retention_version'].forEach(key => {
                         if (response[key] !== undefined) listed[key] = response[key];
                     });
                     renderProjects();
@@ -663,7 +664,18 @@
         } catch (error) { /* The existing storage warning is raised by flush. */ }
     }
 
+    function updateRetention(owner, data) {
+        if ((data.retention_version ?? 0) < (owner.retentionVersion ?? 0)) return;
+        owner.retention = data.retention;
+        owner.retentionVersion = data.retention_version;
+        owner.expiresAt = data.expires_at;
+        owner.lastUsedAt = data.last_used_at;
+    }
+
     function expiryText(project) {
+        if (project.retention === 'pinned') return '长期保留';
+        if (project.retention === 'edited') return '工作稿已保护，不自动清理';
+        if (project.status === 'corrupt') return '文件已保留';
         const expires = Number(project.expires_at || project.expiresAt || 0) * 1000;
         if (!expires) return '最后使用后保留 7 天';
         const days = Math.max(0, Math.ceil((expires - Date.now()) / 86400000));
@@ -682,6 +694,35 @@
         button.textContent = text;button.addEventListener('click', callback);return button;
     }
 
+    async function changeRetention(project) {
+        const id = project.project_id;
+        if (projectListLoading || changingRetention.has(id) || deletedProjects.has(id)
+                || deletingProjects.has(id) || !projectList.includes(project)) return;
+        const keep = project.retention === 'temporary';
+        if (!keep && !confirm('恢复自动清理？从现在起，最后使用 7 天后会清理此工程及其工作稿。再次保存工作稿会重新保护。')) return;
+        changingRetention.add(id);renderProjects();
+        let message = '';
+        try {
+            const data = await projectRequest('/' + encodeURIComponent(id) + '/retention', {
+                method: 'PUT', body: JSON.stringify({keep, expected_revision: project.revision,
+                    expected_retention_version: project.retention_version})
+            });
+            if (deletedProjects.has(id) || deletingProjects.has(id)) return;
+            const listed = projectList.find(row => row.project_id === id);
+            if (listed && listed.revision <= data.revision && listed.retention_version <= data.retention_version) {
+                Object.assign(listed, data);
+            }
+            if (state?.projectId === id) {
+                updateRetention(state, data);
+                persistOnly();renderRecovery();
+            }
+        } catch (error) {
+            message = error.httpStatus === 409 ? '工程已变化，请刷新列表后重新确认。' : '保留设置未确认，请刷新列表核对。';
+        } finally {
+            changingRetention.delete(id);renderProjects(message);
+        }
+    }
+
     function renderProjects(message = '') {
         if (pdfCloudOnly()) {hidePdfProjectPanels();return;}
         const list = element('documentProjectsList');
@@ -690,7 +731,7 @@
         const explanation = document.createElement('p');
         explanation.className = 'text-[11px] text-slate-500';
         explanation.textContent = message || (projectListLoading ? '正在读取工程列表…'
-            : projectList.length ? '只在打开工程时载入稿件；最后使用后保留 7 天。' : '暂无本地 PDF 工程。上传 PDF 后会自动保存工程。');
+            : projectList.length ? '只在打开工程时载入稿件；临时工程最后使用后保留 7 天，保存工作稿后自动保护。保留不等于备份。' : '暂无本地 PDF 工程。上传 PDF 后会自动保存工程。');
         list.appendChild(explanation);
         projectList.forEach(project => {
             if (!validId(project.project_id) || deletedProjects.has(project.project_id)) return;
@@ -710,7 +751,16 @@
             const actions = document.createElement('div');actions.className = 'flex flex-wrap gap-2';
             const openButton = projectButton('继续校对', () => openProject(project.project_id));openButton.disabled = deleting;
             const deleteButton = projectButton(deleting ? '正在删除…' : '删除', () => deleteProject(project.project_id), 'text-red-600');
-            deleteButton.disabled = deleting;actions.appendChild(openButton);actions.appendChild(deleteButton);
+            const changing = changingRetention.has(project.project_id);
+            deleteButton.disabled = deleting || changing;actions.appendChild(openButton);
+            if (!project.read_only && ['edited', 'pinned', 'temporary'].includes(project.retention)) {
+                const label = project.retention === 'temporary' ? '长期保留' : '恢复自动清理';
+                const retentionButton = projectButton(changing ? '正在更新…' : label, () => changeRetention(project), 'min-h-[44px]');
+                retentionButton.disabled = changing || deleting || projectListLoading;
+                if (changing) retentionButton.setAttribute('aria-busy', 'true');
+                actions.appendChild(retentionButton);
+            }
+            actions.appendChild(deleteButton);
             row.appendChild(actions);list.appendChild(row);
         });
     }
@@ -721,7 +771,13 @@
         projectListLoading = true;renderProjects();
         try {
             const data = await projectRequest('');
-            projectList = Array.isArray(data.projects) ? data.projects.filter(project => !deletedProjects.has(project.project_id)) : [];
+            const previous = new Map(projectList.map(project => [project.project_id, project]));
+            projectList = Array.isArray(data.projects) ? data.projects.filter(project => !deletedProjects.has(project.project_id))
+                .map(project => {
+                    const saved = previous.get(project.project_id);
+                    return saved && !project.read_only && (saved.retention_version > project.retention_version
+                        || saved.revision > project.revision) ? saved : project;
+                }) : [];
             projectListLoading = false;
             renderProjects();
         } catch (error) { projectListLoading = false;renderProjects('工程列表暂不可用：' + error.message); }
@@ -763,6 +819,7 @@
             state = {version: 1, questions: [], baselineQuestions: [], ...clone(draft), projectId: id,
                 projectRevision: useLocal ? local.projectRevision : data.revision,
                 expiresAt: opened.expires_at || data.expires_at, lastUsedAt: opened.last_used_at || data.last_used_at,
+                retention: data.retention, retentionVersion: data.retention_version,
                 totalBytes: data.total_bytes, documentType: data.document_type || 'pdf',
                 pageImages: Array.isArray(draft.pageImages) && draft.pageImages.length ? draft.pageImages : (Array.isArray(data.page_images) ? data.page_images : []),
                 pageNumbers: Array.isArray(draft.pageNumbers) && draft.pageNumbers.length ? draft.pageNumbers : (Array.isArray(data.page_numbers) ? data.page_numbers : []),
@@ -1049,11 +1106,10 @@
         const owner = state, epoch = sessionEpoch;busy = true;renderRecovery();
         try {
             const data = await projectRequest('/' + encodeURIComponent(owner.projectId) + '/open', {method: 'POST'});
-            const opened = data;
             if (state !== owner || sessionEpoch !== epoch) return;
             acknowledgeInitialRevision({projectId: owner.projectId, taskId: data.task_id || data.task?.task_id,
                 projectRevision: data.revision, projectRevisionReceipt: data.project_revision_receipt});
-            owner.canResume = data.can_resume === true;owner.expiresAt = opened.expires_at || data.expires_at;
+            owner.canResume = data.can_resume === true;updateRetention(owner, data);
             owner.phase = data.task?.status || data.status || owner.phase;
             owner.taskId = data.task_id || data.task?.task_id || owner.taskId;owner.error = data.task?.error || '';
             owner.diagnostics = data.diagnostics || data.task?.diagnostics || owner.diagnostics;

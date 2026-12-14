@@ -17,6 +17,7 @@
 - 保存、导出、导入用单次执行门；等待期间内容变化时停止旧请求。
 - 离开未保存（Dirty）页面走"存入本地库/暂存草稿/离开/返回"决策流；草稿存 LocalStorage `mathbank_local_drafts`。
 - 刷新只重置工作区路由，不清空本地草稿、已选题目或试卷信息。
+- 编辑器与关联本地草稿保留原始 `revision`、题目创建时间。提交和组卷改图请求携带 `expected_revision` 及可得的 `expected_created_at`；旧草稿绝不自动绑定最新修订。只允许同一题目、同一基线的成功回执推进修订。历史载入仅恢复题文、解析、评析及配图布局，保留现有分类、来源与关联，明确标记未保存。
 
 ## 3. 可访问性与移动端
 
@@ -27,6 +28,8 @@
 - 全局 tooltip 由 `api.js` 事件代理接管 `title`/`data-tooltip`（移入 500ms 显示），不要再加原生 `title` 造成双气泡。
 
 ## 4. 特定功能契约
+
+- **兼容本地 PDF 工程**：`retention` 为 `temporary` 时才按 `expires_at` 到期；初始机器稿不触发保护，工作稿保存后自动保护（`edited`），无法区分来源的旧工作稿从严保留。列表可长期保留（`pinned`）或确认恢复七天清理；`PUT /api/document-projects/{id}/retention` 提交 `keep`、`expected_revision`、`expected_retention_version`，不更改工作稿修订号，冲突应刷新后再确认。恢复清理后再次保存工作稿会重新保护；手动删除仍需确认。保留不等于备份，不改变云端模式禁用本地工程的边界。
 
 - **QA 工作区**：`static/js/qa-data.js` 是唯一内容源，条目 `id` 保持稳定，`sources` 只存北京时间日期与消息序号，不记录账号或联系方式；正文仅用 `textContent` 写入并用原生 `details/summary` 展开；不调用模型、不写题库或草稿。`MATHBANK_QA_ENABLED=0` 只是本机关闭，不得写成全用户默认。
 - **手动删题**：先 `GET /api/questions/{id}/delete-impact` 预览试卷题号、分值、总分变化与被引用数；确认时带回 `X-Question-Delete-Revision`，由后端在写事务内复核，收到 409 重新读取并再次确认；图片清理在提交后运行。

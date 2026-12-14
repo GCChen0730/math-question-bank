@@ -51,6 +51,25 @@ def test_create_source_metadata_curriculum_and_restart_are_durable(setup):
     assert restarted.load_source(project_id) == store.load_source(project_id)
 
 
+def test_legacy_draft_stays_visible_and_retains_assets_until_explicit_release(setup):
+    store, pid, now = setup
+    image = '/static/uploads/tmp/legacy.png'
+    store.save_draft(pid, draft(f'原图 ![]({image})'), 0)
+    record = manifest(store, pid)
+    record.pop('retention')
+    record.pop('retention_version')
+    (store.root / pid / 'manifest.json').write_text(json.dumps(record), encoding='utf-8')
+    now[0] += 30 * 86400
+    restarted = DocumentProjectStore(store.root, clock=lambda: now[0])
+    assert restarted.list()[0]['retention'] == 'edited'
+    assert not restarted.cleanup()['deleted_projects']
+    assert image in restarted.referenced_assets()
+    restarted.set_retention(pid, False, 1, 0)
+    assert not restarted.cleanup()['deleted_projects']
+    now[0] += 8 * 86400
+    assert restarted.cleanup()['deleted_projects'] == [pid]
+
+
 def test_get_list_source_reads_do_not_extend_project_but_touch_does(setup):
     store, project_id, now = setup
     old = store.get(project_id)

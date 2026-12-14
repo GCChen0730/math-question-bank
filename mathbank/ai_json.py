@@ -1,37 +1,95 @@
 """Defensive parsing for structured JSON returned by AI providers."""
 
 import json
+import math
+import re
 from typing import Any, List, Optional
 
 
 def _strip_markdown_fence(text: str) -> str:
     stripped = text.strip()
-    if not stripped.startswith("```"):
-        return stripped
-
-    lines = stripped.splitlines()
-    if lines and lines[0].strip().startswith("```"):
-        lines = lines[1:]
-    if lines and lines[-1].strip() == "```":
-        lines = lines[:-1]
-    return "\n".join(lines).strip()
+    fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```", stripped, re.IGNORECASE)
+    return fence.group(1).strip() if fence else stripped
 
 
-def _extract_json_envelope(text: str) -> str:
-    """Remove a short prose prefix/suffix while keeping the JSON envelope."""
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            # Keys can contain source text. Never echo them in diagnostics.
+            raise ValueError("AI 返回的 JSON 含重复字段，无法确认应保留的内容。")
+        result[key] = value
+    return result
 
-    object_start = text.find("{")
-    array_start = text.find("[")
-    starts = [position for position in (object_start, array_start) if position >= 0]
-    if not starts:
-        return text
 
-    start = min(starts)
-    closing = "}" if text[start] == "{" else "]"
-    end = text.rfind(closing)
-    if end <= start:
-        return text
-    return text[start : end + 1]
+class _NonFiniteNumber(ValueError):
+    pass
+
+
+def _reject_nonfinite(_value):
+    raise _NonFiniteNumber("AI 返回的 JSON 含非有限数值。")
+
+
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):  # Valid JSON exponents can overflow a float.
+        _reject_nonfinite(token)
+    return value
+
+
+def _strict_loads(text: str) -> Any:
+    try:
+        return json.loads(text, object_pairs_hook=_unique_object,
+                          parse_constant=_reject_nonfinite, parse_float=_finite_float)
+    except _NonFiniteNumber:
+        # The frozen page/region readers share this parser. Only their complete
+        # transcript envelopes may quarantine bad geometry instead of losing text.
+        return _vision_loads(text)
+
+
+def _vision_loads(text: str) -> Any:
+    """Quarantine invalid PDF figure coordinates, never the transcript itself."""
+    marker = object()
+    remaining = 0
+
+    def invalid_number(_token):
+        nonlocal remaining
+        remaining += 1
+        return marker
+
+    def coordinate_float(token):
+        value = float(token)
+        return value if math.isfinite(value) else invalid_number(token)
+
+    result = json.loads(text, object_pairs_hook=_unique_object,
+                        parse_constant=invalid_number, parse_float=coordinate_float)
+    if not remaining:
+        return result
+
+    regional = isinstance(result, dict) and set(result) == {'regions'}
+    pages = result['regions'] if regional else [result]
+    fields = {'markdown', 'figures', 'ignored_candidates', 'warnings', 'page_complete'}
+    if regional:
+        fields.add('id')
+    for page in pages if isinstance(pages, list) else ():
+        if not isinstance(page, dict) or set(page) != fields or not isinstance(page['markdown'], str):
+            _reject_nonfinite(None)
+        figures = page['figures']
+        if not isinstance(figures, list):
+            continue
+        for figure in figures:
+            box = figure.get("bbox") if isinstance(figure, dict) else None
+            if not isinstance(box, (dict, list)):
+                continue
+            values = box.values() if isinstance(box, dict) else box
+            invalid = sum(value is marker for value in values)
+            if invalid:
+                # An empty box triggers review. null could allow native attachment.
+                figure["bbox"] = []
+                remaining -= invalid
+    if remaining:
+        _reject_nonfinite(None)
+    return result
 
 
 def _preserve_json_fillin_command(text: str) -> str:
@@ -156,9 +214,6 @@ def _repair_json_string_content(text: str) -> str:
         index += 2
 
     return "".join(repaired)
-
-
-import re
 
 
 def _subquestion_literal_ranges(text: str) -> list[tuple[int, int]]:
@@ -305,39 +360,37 @@ def realign_missing_images_to_questions(questions: list, raw_markdown: str) -> l
     return questions
 
 
-def parse_ai_json(raw_text: str, raw_markdown: Optional[str] = None) -> Any:
-    """Parse AI JSON with narrowly scoped repairs for common model output."""
+def _parse_response(raw_text: str, loads, diagnostics: dict | None) -> Any:
+    """Parse one complete response; report accepted string repairs without model text."""
 
+    if diagnostics is not None:
+        diagnostics["json_repairs"] = []
     if not isinstance(raw_text, str) or not raw_text.strip():
         raise ValueError("AI 返回了空的 JSON 内容。")
 
     stripped = _strip_markdown_fence(raw_text)
-    envelope = _extract_json_envelope(stripped)
-    candidates = [stripped]
-    if envelope != stripped:
-        candidates.append(envelope)
-
-    last_error = None
-    missing = object()
-    parsed_data = missing
-    for candidate in candidates:
-        candidate = _preserve_json_fillin_command(candidate)
-        try:
-            parsed_data = json.loads(candidate)
-            break
-        except json.JSONDecodeError as exc:
-            last_error = exc
-
+    candidate = _preserve_json_fillin_command(stripped)
+    repairs = ["fillin"] if candidate != stripped else []
+    try:
+        parsed_data = loads(candidate)
+    except json.JSONDecodeError:
+        # Only syntax errors are repairable. Ambiguous objects and invalid
+        # numbers raise ValueError and must never fall through to a retry.
         repaired = _repair_json_string_content(candidate)
-        if repaired != candidate:
-            try:
-                parsed_data = json.loads(repaired)
-                break
-            except json.JSONDecodeError as exc:
-                last_error = exc
+        if repaired == candidate:
+            raise
+        parsed_data = loads(repaired)
+        repairs.append("string_escapes")
+    if diagnostics is not None:
+        diagnostics["json_repairs"] = repairs
+    return parsed_data
 
-    if parsed_data is missing:
-        raise last_error if last_error else ValueError("无法解析返回的 JSON 内容。")
+
+def parse_ai_json(
+    raw_text: str, raw_markdown: Optional[str] = None, *, diagnostics: dict | None = None,
+) -> Any:
+    """Parse complete JSON, then normalize question formatting and image slots."""
+    parsed_data = _parse_response(raw_text, _strict_loads, diagnostics)
 
     # Post-process: auto-heal subquestions double newlines in questions
     if isinstance(parsed_data, dict) and "questions" in parsed_data and isinstance(parsed_data["questions"], list):

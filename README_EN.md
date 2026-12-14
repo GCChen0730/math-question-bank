@@ -107,7 +107,7 @@ flowchart LR
   * **PDF Partial Results**: When some PDF pages fail recognition, independently complete questions are retained while missing pages and cross-page fragments await explicit completion in the current page (reusing successful pages, not persisted across refreshes or restarts; if all selected pages fail, an error is reported directly).
   * **PDF Parsing Tolerance (V3.0.3)**: Usable page text is retained when auxiliary figure fields are malformed, with a prompt to check the original page and add missing figures. If some question entries are invalid, valid cards are retained and the result explicitly reports partial success and the rejected count. Explicitly truncated responses and results with no valid questions still fail.
   * **Batch Import & Word Review**: Batch import saves eligible questions first and keeps the remaining cards with per-question reasons. A malformed Word review batch does not stop later independent batches; verified Word bodies are not regenerated from scratch due to minor metadata errors (source-ID conflicts still stop processing).
-  * **Call Ledger & Task Budget (current source)**: Each document/paper task allows at most 300 billable model calls by default (`MATHBANK_MAX_AI_CALLS_PER_DOCUMENT`, 1–10000). New dispatches are refused once the budget is spent while completed results are kept. The session usage card in Settings reports calls, failed calls, known prompt/completion tokens, and calls whose responses returned no token usage.
+  * **Call Ledger & Task Budget (current source)**: Each document/paper task allows at most 300 billable model calls by default (`MATHBANK_MAX_AI_CALLS_PER_DOCUMENT`, 1–10000). New dispatches are refused once the budget is spent while completed results are kept. The session usage card in Settings reports calls, failed calls, known prompt/completion tokens, and calls whose responses returned no token usage. The separate local document-usage total includes this session and persists only numeric counters across restarts, not prompts or responses. It is not a billing statement; some usage reports may be missing.
   * **Network Reconnection**: Temporary disconnects trigger backoff polling of the original task without re-uploading files or resending model requests.
 
 ### 2. Curriculum Classification, Knowledge Points & Search
@@ -265,6 +265,13 @@ The macOS launcher reuses an existing working `venv`; installing a newer Python 
    Expect your selected Python 3.11 or newer and Pillow 13.0.0. Check questions, images, and the original browser drafts before deciding whether to remove the old environment backup.
 
 If migration fails, stop the service, retain the new environment for diagnosis, and restore the backed-up `venv` to its original name. Changing the Python environment alone does not change the database schema. If you also revert application versions, follow the database rollback rules below.
+
+### Review queues, revision history and archived papers (current source)
+
+- Filter the bank or local drafts for missing answers, missing sources, suggested knowledge points or no confirmed main point. These read-only checks can be combined with other filters.
+- Expand a saved question’s revision history to preview old content. Loading a revision restores the stem, answer, commentary, figures and layout in the editor; review and save explicitly. Current classification, source and associations stay in place. On conflict, save a local draft and reopen the current record to compare. Deleting a question also deletes its revisions.
+- Save a dynamic paper for ongoing work or choose the read-only archive action to freeze a separate copy. Open Paper Records to inspect the analysis or export it. Archived copies do not follow later edits or deletions or count as dynamic references. They store content and layout settings, not a compiled PDF; keep the printed file separately.
+- Database schema 17 starts existing questions at revision 1 and leaves existing papers dynamic. Full backups include revisions, archived papers and their referenced images, increasing disk usage. They do not include browser drafts or local import projects. Local project retention does not enable local PDF projects in cloud-only mode.
 
 ### Database Upgrades & Rollback
 

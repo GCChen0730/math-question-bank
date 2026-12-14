@@ -159,7 +159,8 @@ def endpoint(name, items, sandbox, monkeypatch):
         "create_tex_zip_package": lambda *_ ,**kw: pytest.fail("packager must not run on missing images"),
         "Response": Response, "JSONResponse": JSONResponse, "re": __import__("re")}
     namespace["_host"] = type("_HostView", (), {"__getattr__": lambda self, k: namespace[k]})()
-    exec(compile(ast.Module(body=[node], type_ignores=[]), "paper_export_api.py", "exec"), namespace)
+    source = next(n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == '_export_source')
+    exec(compile(ast.Module(body=[source, node], type_ignores=[]), "paper_export_api.py", "exec"), namespace)
     return namespace[name]
 
 

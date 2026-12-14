@@ -100,7 +100,8 @@ def get_settings():
 
 
 def get_ai_usage():
-    return {"status": "success", "usage": call_ledger.cumulative_summary()}
+    return {"status": "success", "usage": call_ledger.cumulative_summary(),
+            "history": call_ledger.history_summary()}
 
 
 def create_settings_router(*, get_env_file=lambda: ENV_FILE):

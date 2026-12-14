@@ -292,6 +292,14 @@ with TestClient(main.app) as client:
     page_caches = list(Path(main.TMP_UPLOAD_DIR).glob("pdf_page_*.png"))
     assert page_caches and detail_cache.is_file()
     now[0] += 8*86400
+    assert project_id not in main.DOCUMENT_PROJECTS.cleanup()["deleted_projects"]
+    assert detail_cache.is_file() and crop_path.is_file()
+    metadata = main.DOCUMENT_PROJECTS.get(project_id)
+    released = client.put(f"/api/document-projects/{project_id}/retention", json={
+        "keep":False, "expected_revision":metadata["revision"],
+        "expected_retention_version":metadata["retention_version"]})
+    assert released.status_code == 200, released.text
+    now[0] += 8*86400
     receipt = main.DOCUMENT_PROJECTS.cleanup(active_task_ids=main._document_project_service().active_task_ids())
     assert project_id in receipt["deleted_projects"], receipt
     main._release_document_project_assets(receipt["temp_assets"])

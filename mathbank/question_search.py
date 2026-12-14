@@ -107,6 +107,24 @@ def apply_question_search_rules(query, rules):
     return query
 
 
+def apply_quality_filter(query, quality):
+    """Read-only editorial queues. Missing evidence is not a verdict on correctness."""
+    from mathbank.database import Question, QuestionKnowledgePoint
+
+    if not quality:
+        return query
+    if quality in ('missing_answer', 'missing_source'):
+        column = Question.answer_markdown if quality == 'missing_answer' else Question.source
+        whitespace = ' \t\n\v\f\r\u00a0\u1680' + ''.join(map(chr, range(0x2000, 0x200b))) + '\u2028\u2029\u202f\u205f\u3000\ufeff'
+        return query.filter(func.trim(func.coalesce(column, ''), whitespace) == '')
+    if quality == 'suggested_points':
+        return query.filter(Question.knowledge_points.any(QuestionKnowledgePoint.status == 'suggested'))
+    if quality == 'missing_main':
+        return query.filter(~Question.knowledge_points.any(
+            (QuestionKnowledgePoint.role == 'main') & (QuestionKnowledgePoint.status == 'confirmed')))
+    raise ValueError('无效的待核对条件')
+
+
 def apply_question_search(query, keyword: str | None, *, order_plan=None):
     """Keep plain-number compatibility and make #number a strict display lookup."""
     from mathbank.database import Question

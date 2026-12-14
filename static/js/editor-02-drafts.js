@@ -54,7 +54,10 @@
                     ...editorSubKnowledgeVersionSnapshot()
                 },
                 classification_by_version: {...(previousDraft.classification_by_version || {}), ...editorClassificationVersionSnapshot()},
-                saved_question_id: EditorState.questionId || previousDraft.saved_question_id || null,
+                saved_question_id: EditorState.questionId || null,
+                revision: EditorState.revision,
+                saved_question_created_at: EditorState.createdAt,
+                related_question_id: document.getElementById('editRelatedQuestion').value,
                 saved_sub_knowledge_by_version: previousDraft.saved_sub_knowledge_by_version || originalQuestionState?.sub_knowledge_by_version || {},
                 difficulty: difficulty,
                 source: source,
@@ -114,7 +117,8 @@
                 window.invalidatePendingQuestionDetailLoad();
             }
             if (draft.saved_question_id) {
-                EditorState.useQuestion({id: draft.saved_question_id});
+                EditorState.useQuestion({id: draft.saved_question_id, revision: draft.revision,
+                    created_at: draft.saved_question_created_at || draft.created_at});
                 EditorState.setDraftId(draft.id);
             } else EditorState.useDraft(draft);
             
@@ -260,6 +264,15 @@
                     {compulsory, chapter, knowledge}, subKnowledgeForDraft(item));
             });
             drafts = drafts.filter(item => KnowledgePointState.matches(item.knowledge_points || [], KnowledgePointState.filter('bank')));
+
+            const quality = document.getElementById('filterQuality')?.value;
+            if (quality) drafts = drafts.filter(item => {
+                if (quality === 'missing_answer') return !String(item.answer_markdown || '').trim();
+                if (quality === 'missing_source') return !String(item.source || '').trim();
+                const points = Array.isArray(item.knowledge_points) ? item.knowledge_points : [];
+                if (quality === 'suggested_points') return points.some(p => p?.status === 'suggested');
+                return !points.some(p => p?.role === 'main' && p.status === 'confirmed');
+            });
 
             // Filter by source
             if (source) {
@@ -864,6 +877,8 @@
             if (chapter) params.append('chapter', chapter);
             if (knowledge) params.append('knowledge', knowledge);
             KnowledgePointState.appendParams(params, KnowledgePointState.filter('bank'));
+            const quality = document.getElementById('filterQuality')?.value;
+            if (quality) params.append('quality', quality);
             if (source) params.append('source', source);
             params.append('page', String(requestedPage));
             params.append('page_size', String(PAGE_LIMIT));

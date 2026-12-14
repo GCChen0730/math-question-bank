@@ -22,6 +22,8 @@ import threading
 import warnings
 import uuid
 
+from mathbank.usage_totals import UsageTotals
+
 DEFAULT_MAX_AI_CALLS_PER_DOCUMENT = 300
 MIN_MAX_AI_CALLS_PER_DOCUMENT = 1
 MAX_MAX_AI_CALLS_PER_DOCUMENT = 10000
@@ -192,6 +194,9 @@ class _TaskLedger:
         self.failed_calls = 0
         self.entries: dict[str, _Entry] = {}
         self.order: deque[str] = deque()
+        # A delayed finish or stream usage may outlive the detail window.
+        # Retain only unresolved entries, bounded by the dispatch budget.
+        self.pending: dict[str, _Entry] = {}
         self.idempotency: dict[str, str] = {}
         self.started_at = _now()
         self.updated_at = self.started_at
@@ -239,6 +244,9 @@ class _TaskLedger:
             if len(self.order) > MAX_ENTRIES_PER_TASK:
                 dropped = self.order.popleft()
                 dropped_entry = self.entries.pop(dropped, None)
+                if dropped_entry is not None and (dropped_entry.status == "started" or
+                                                   (dropped_entry.stream and not dropped_entry.usage_known)):
+                    self.pending[dropped] = dropped_entry
                 dropped_key = getattr(dropped_entry, "idempotency_key", None)
                 if dropped_key and self.idempotency.get(dropped_key) == dropped:
                     self.idempotency.pop(dropped_key, None)
@@ -248,21 +256,18 @@ class _TaskLedger:
         self,
         entry_id: str,
         *,
-        status: str,
+        status: str | None,
         usage=None,
         error_type: str = "",
     ) -> None:
-        if status not in _STATUSES:
-            status = "unknown"
         with self.lock:
-            entry = self.entries.get(entry_id)
+            entry = self.entries.get(entry_id) or self.pending.get(entry_id)
             if entry is None:
-                # The call already counted at dispatch; keep token totals even
-                # if the bounded recent-entry window dropped the detail.
-                if _merge_usage(self.usage, usage):
-                    self.usage_known_calls += 1
-                self.updated_at = _now()
                 return
+            if status is None or entry.status != "started":
+                status = entry.status  # Late usage and duplicate finish callbacks.
+            elif status not in _STATUSES:
+                status = "unknown"
             was_failed = entry.status == "failed"
             entry.status = status
             entry.updated_at = _now()
@@ -270,8 +275,12 @@ class _TaskLedger:
                 entry.error_type = str(error_type)[:80]
             if status == "failed" and not was_failed:
                 self.failed_calls += 1
-            if _merge_usage(self.usage, usage):
-                _merge_usage(entry.usage, usage)
+            # Provider usage fields are per-request totals, not deltas.
+            # A delayed stream callback may fill absent fields, never add twice.
+            new_usage = {key: value for key, value in normalize_usage(usage).items()
+                         if key not in entry.usage}
+            if _merge_usage(self.usage, new_usage):
+                entry.usage.update(new_usage)
                 if not entry.usage_known:
                     self.usage_known_calls += 1
                     if entry.unknown_counted:
@@ -282,6 +291,8 @@ class _TaskLedger:
                 if not entry.usage_known and not entry.unknown_counted:
                     self.unknown_usage_calls += 1
                     entry.unknown_counted = True
+                if entry.usage_known or not entry.stream:
+                    self.pending.pop(entry_id, None)
             self.updated_at = entry.updated_at
 
     def summary(self, *, recent: int) -> dict:
@@ -445,6 +456,25 @@ class CallLedger:
 
 
 _LEDGER = CallLedger()
+_HISTORY: UsageTotals | None = None
+
+
+def enable_history(path) -> None:
+    """Enable once, only after the production server holds its runtime lock."""
+    global _HISTORY
+    if _HISTORY is None:
+        _HISTORY = UsageTotals(path)
+
+
+def save_history() -> None:
+    if _HISTORY is not None:
+        _HISTORY.save(_LEDGER.cumulative_summary)
+
+
+def history_summary() -> dict:
+    if _HISTORY is None:
+        return {"status": "disabled"}
+    return _HISTORY.summary()
 
 
 @contextlib.contextmanager
@@ -535,7 +565,10 @@ def begin_call(
     )
     # A duplicate logical request must not re-count calls or merge its usage
     # again; return no entry id so the caller's late-usage path stays a no-op.
-    return None if duplicate else entry.entry_id
+    if duplicate:
+        return None
+    save_history()
+    return entry.entry_id
 
 
 def finish_call(
@@ -551,6 +584,7 @@ def finish_call(
     _LEDGER.task(task_id).finish(
         entry_id, status=status, usage=usage, error_type=error_type
     )
+    save_history()
 
 
 def record_usage(usage, *, response=None, entry_id: str | None = None) -> None:
@@ -561,10 +595,8 @@ def record_usage(usage, *, response=None, entry_id: str | None = None) -> None:
     task_id = _CURRENT_TASK.get()
     if not entry_id or not task_id:
         return
-    with _LEDGER.task(task_id).lock:
-        entry = _LEDGER.task(task_id).entry(entry_id)
-        status = entry.status if entry is not None else "succeeded"
-    finish_call(entry_id, status=status, usage=usage)
+    _LEDGER.task(task_id).finish(entry_id, status=None, usage=usage)
+    save_history()
 
 
 def attach_entry(response, entry_id: str | None):
@@ -613,4 +645,6 @@ def release_task(task_id: str) -> None:
 def reset() -> None:
     """Clear in-memory history; used by isolated tests and process restarts."""
 
+    global _HISTORY
+    _HISTORY = None
     _LEDGER.reset()

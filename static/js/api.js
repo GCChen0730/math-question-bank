@@ -446,6 +446,8 @@
         const EditorState = (() => {
             const state = {
                 questionId: null,
+                revision: null,
+                revisionConflict: false,
                 seqNum: null,
                 createdAt: null,
                 draftId: null,
@@ -464,6 +466,8 @@
             const reset = () => {
                 invalidateAsyncWork();
                 state.questionId = null;
+                state.revision = null;
+                state.revisionConflict = false;
                 state.seqNum = null;
                 state.createdAt = null;
                 state.draftId = null;
@@ -471,9 +475,17 @@
                 if (window.KnowledgePointState) window.KnowledgePointState.reset();
             };
 
+            // Only a detail load or our own successful write can set the PUT base.
+            // In particular, reference refreshes must not rebase a local draft.
+            const setRevision = revision => {
+                state.revision = Number.isSafeInteger(revision) && revision > 0 ? revision : null;
+                state.revisionConflict = false;
+            };
+
             const useQuestion = (question) => {
                 invalidateAsyncWork();
                 state.questionId = question && question.id != null ? question.id : null;
+                setRevision(state.questionId == null ? null : question.revision);
                 state.seqNum = question && question.seq_num != null ? question.seq_num : null;
                 state.createdAt = question && question.created_at ? question.created_at : null;
                 state.draftId = null;
@@ -484,6 +496,8 @@
             const useDraft = (draft) => {
                 invalidateAsyncWork();
                 state.questionId = null;
+                state.revision = null;
+                state.revisionConflict = false;
                 state.seqNum = null;
                 state.createdAt = null;
                 state.draftId = draft && draft.id != null ? draft.id : null;
@@ -510,11 +524,20 @@
             const isCurrent = (candidate) => Boolean(candidate) &&
                 state.generation === candidate.generation &&
                 state.questionId === candidate.questionId &&
+                state.revision === candidate.revision &&
                 state.draftId === candidate.draftId &&
                 state.mode === candidate.mode;
 
             return Object.freeze({
                 get questionId() { return state.questionId; },
+                get revision() { return state.revision; },
+                get revisionConflict() { return state.revisionConflict; },
+                markConflict(session) {
+                    if (isCurrent(session)) state.revisionConflict = true;
+                },
+                acknowledgeRevision(session, question) {
+                    if (isCurrent(session) && question.id === state.questionId) setRevision(question.revision);
+                },
                 get seqNum() { return state.seqNum; },
                 get createdAt() { return state.createdAt; },
                 get draftId() { return state.draftId; },
@@ -1632,6 +1655,12 @@
 
         function refreshAiUsagePanel() {
             const icon = document.getElementById('aiUsageRefreshIcon');
+            const refresh = icon?.closest('button');
+            if (refresh?.disabled) return;
+            if (refresh) {
+                refresh.disabled = true;
+                refresh.setAttribute('aria-busy', 'true');
+            }
             if (icon) icon.classList.add('fa-spin');
             const detail = document.getElementById('aiUsageDetail');
             const stages = document.getElementById('aiUsageStages');
@@ -1658,6 +1687,17 @@
                             + `${count(usage.usage_known_calls)} 次返回 token，${count(usage.unknown_usage_calls)} 次未返回 token；`
                             + `默认每卷上限 ${count(usage.default_budget)} 次。`;
                     }
+                    const history = data.history;
+                    if (history && (history.status === 'ok' || history.status === 'write_failed')) {
+                        const recorded = history.usage || {};
+                        const warning = history.status === 'write_failed' ? '保存失败，以下仅为上次成功保存的记录。' : '';
+                        const missing = history.calls - history.usage_known_calls;
+                        put('aiUsageHistory', warning + `调用 ${count(history.calls)} 次，失败 ${count(history.failed_calls)} 次；`
+                            + `已报告 Token：输入 ${count(recorded.prompt_tokens)}，输出 ${count(recorded.completion_tokens)}，总计 ${count(recorded.total_tokens)}；`
+                            + `${count(missing)} 次尚无用量记录。`);
+                    } else {
+                        put('aiUsageHistory', '历史统计不可用，本次启动的统计不受影响。');
+                    }
                     if (stages) {
                         const entries = usage.stages && typeof usage.stages === 'object' ? Object.entries(usage.stages) : [];
                         const ranked = entries
@@ -1673,11 +1713,16 @@
                     put('aiUsageFailed', '—');
                     put('aiUsagePrompt', '—');
                     put('aiUsageCompletion', '—');
+                    put('aiUsageHistory', '历史统计暂不可用，请稍后刷新。');
                     if (detail) detail.textContent = '累计用量暂不可用，请稍后点击刷新重试。';
                     if (stages) stages.textContent = '';
                 })
                 .finally(() => {
                     if (icon) icon.classList.remove('fa-spin');
+                    if (refresh) {
+                        refresh.disabled = false;
+                        refresh.removeAttribute('aria-busy');
+                    }
                 });
         }
 

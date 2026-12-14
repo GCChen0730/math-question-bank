@@ -87,6 +87,8 @@ def _backup_count_tables(schema_version: int) -> set[str]:
         tables.add("document_import_receipts")
     if schema_version >= 16:
         tables.add("library_import_receipts")
+    if schema_version >= 17:
+        tables.add("question_revisions")
     return tables
 
 
@@ -360,6 +362,15 @@ def _database_upload_references(
                 references.add(
                     _upload_archive_name(match.group(0), url_prefix=url_prefix)
                 )
+    if connection.execute('PRAGMA user_version').fetchone()[0] >= 17:
+        from mathbank.question_assets import snapshot_references
+        try:
+            for reference in snapshot_references(
+                    connection.execute('SELECT question_id, revision, snapshot_json FROM question_revisions'),
+                    connection.execute('SELECT metadata_json FROM papers')):
+                references.add(_upload_archive_name(reference, url_prefix=url_prefix))
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise RuntimeError('题目或试卷历史快照包含无效记录') from exc
     return references
 
 
@@ -978,6 +989,9 @@ def verify_full_backup(archive_path: Path) -> dict[str, Any]:
                                     )
                                 ),
                             )
+                            if schema_version >= 17:
+                                from mathbank.db_migrations import _validate_question_revisions
+                                _validate_question_revisions(validation_connection)
                             if schema_version >= 16:
                                 _validate_library_import_receipts(validation_connection)
                             if schema_version >= 11:

@@ -52,6 +52,25 @@ async function open(data=details()){
 }
 function editProject(card,text){edit(card,'.card-content-textarea',text);session.saveSoon();session.flush();}
 const projectScenarios={
+ async retention_controls_guard_repeated_clicks_and_preserve_the_active_draft(){
+  const metadata={project_id:'project-a',title:'工程',revision:4,retention_version:0,retention:'temporary'};
+  const listing=session.refreshProjects();next('/api/document-projects',{projects:[metadata]});await listing;
+  await open({...details(),...metadata});
+  const row=()=>document.getElementById('documentProjectsList').children[1];
+  const button=()=>row().children[2].children[1];
+  assert.equal(button().textContent,'长期保留');
+  const old=button();old.dispatchEvent(new Event('click'));old.dispatchEvent(new Event('click'));
+  assert.equal(requests.length,1);assert.equal(button().disabled,true);
+  assert.deepEqual(JSON.parse(requests[0].options.body),{keep:true,expected_revision:4,expected_retention_version:0});
+  next('/api/document-projects/project-a/retention',{...metadata,retention:'pinned',retention_version:1});await flush();
+  assert.ok(row().children[1].textContent.includes('长期保留'));assert.equal(button().textContent,'恢复自动清理');
+  assert.equal(stored().retention,'pinned');assert.equal(stored().projectRevision,4);
+  globalThis.confirm=()=>false;button().dispatchEvent(new Event('click'));assert.equal(requests.length,0);
+  globalThis.confirm=()=>true;button().dispatchEvent(new Event('click'));
+  next('/api/document-projects/project-a/retention',{detail:'stale'},409);await flush();
+  assert.equal(stored().retention,'pinned');assert.equal(stored().projectLocalDirty,false);
+  assert.equal(button().disabled,false);assert.equal(requests.length,0);
+ },
  async list_loading_label_clears_after_metadata_get_and_can_refresh_again(){
   const list=document.getElementById('documentProjectsList');
   const loading=session.refreshProjects();
@@ -350,6 +369,7 @@ const projectScenarios={
 
 
 @pytest.mark.parametrize('scenario', [
+    'retention_controls_guard_repeated_clicks_and_preserve_the_active_draft',
     'list_loading_label_clears_after_metadata_get_and_can_refresh_again',
     'autosave_refreshes_list_count_from_three_to_nineteen_without_refetch_or_draft_retention',
     'metadata_list_is_lazy_and_open_is_model_free',

@@ -842,8 +842,37 @@
         }
         window.invalidatePendingQuestionDetailLoad = invalidatePendingQuestionDetailLoad;
 
-        // Select a question to Edit & Preview. The editor identity is committed
-        // only after the requested detail payload has arrived successfully.
+        // Shared by full detail loads and history; never apply classification or identity here.
+        function hydrateEditorQuestionContent(fullItem) {
+            document.getElementById('editContent').value = fullItem.content;
+            document.getElementById('editAnswerMarkdown').value = fullItem.answer_markdown || '';
+            document.getElementById('editReview').value = fullItem.review || '';
+
+            window.hydrateTikzState(fullItem);
+            FigureLayoutState.hydrate(fullItem);
+            const allStoredImages = Array.isArray(fullItem.image_paths)
+                ? fullItem.image_paths.map(path => window.MathBankSafe.safeImageUrl(path)).filter(Boolean)
+                : [];
+            uploadedAnswerImages = window.collectAnswerImagePaths(fullItem.answer_markdown || '');
+            const hiddenTikzReferencePaths = new Set(TikzState.referencePaths());
+            uploadedImages = window.MathBankImageAssets.withoutReviewOnly(
+                allStoredImages, fullItem.content, fullItem.answer_markdown, fullItem.review
+            ).filter(path => {
+                return !uploadedAnswerImages.includes(path)
+                    && !hiddenTikzReferencePaths.has(path);
+            });
+            renderIllustrationBadges();
+            if (typeof window.renderAnswerImageBadges === 'function') {
+                window.renderAnswerImageBadges();
+            }
+            if (typeof window.renderAnswerTikzAssets === 'function') {
+                window.renderAnswerTikzAssets();
+            }
+            if (typeof window.renderContentTikzAssets === 'function') {
+                window.renderContentTikzAssets();
+            }
+        }
+
         function selectQuestion(item, options = {}) {
             const silent = options && options.silent === true;
             if (blockEditorSessionChangeWhileSaving()) {
@@ -929,35 +958,9 @@
                         }
                     }
                     // Load values to editor
-                    document.getElementById('editContent').value = fullItem.content;
                     document.getElementById('editSource').value = fullItem.source || '';
-                    document.getElementById('editAnswerMarkdown').value = fullItem.answer_markdown || '';
-                    document.getElementById('editReview').value = fullItem.review || '';
+                    hydrateEditorQuestionContent(fullItem);
 
-                    window.hydrateTikzState(fullItem);
-                    FigureLayoutState.hydrate(fullItem);
-                    const allStoredImages = Array.isArray(fullItem.image_paths)
-                        ? fullItem.image_paths.map(path => window.MathBankSafe.safeImageUrl(path)).filter(Boolean)
-                        : [];
-                    uploadedAnswerImages = window.collectAnswerImagePaths(fullItem.answer_markdown || '');
-                    const hiddenTikzReferencePaths = new Set(TikzState.referencePaths());
-                    uploadedImages = window.MathBankImageAssets.withoutReviewOnly(
-                        allStoredImages, fullItem.content, fullItem.answer_markdown, fullItem.review
-                    ).filter(path => {
-                        return !uploadedAnswerImages.includes(path)
-                            && !hiddenTikzReferencePaths.has(path);
-                    });
-                    renderIllustrationBadges();
-                    if (typeof window.renderAnswerImageBadges === 'function') {
-                        window.renderAnswerImageBadges();
-                    }
-                    if (typeof window.renderAnswerTikzAssets === 'function') {
-                        window.renderAnswerTikzAssets();
-                    }
-                    if (typeof window.renderContentTikzAssets === 'function') {
-                        window.renderContentTikzAssets();
-                    }
-                    
                     // Cascade bindings
                     setEditorMetadataValue(document.getElementById('editQType'), fullItem.question_type);
                     setEditorMetadataValue(document.getElementById('editDifficulty'), fullItem.difficulty);
@@ -1064,6 +1067,10 @@
             }
             if (saveQuestionInFlight) {
                 return saveQuestionInFlight;
+            }
+            if (EditorState.questionId && (!EditorState.revision || EditorState.revisionConflict)) {
+                showToast('此编辑版本已过期或缺少版本号。请暂存草稿，再重新打开题库中的原题核对修改。', 'warning');
+                return Promise.resolve(false);
             }
             referenceRefreshSequence += 1;
             window.QuestionReferenceState.invalidate();
@@ -1255,6 +1262,8 @@
                 if (editorSession.questionId) {
                     url = `/api/questions/${editorSession.questionId}`;
                     method = 'PUT';
+                    formData.append('expected_revision', String(editorSession.revision));
+                    if (editorSession.createdAt) formData.append('expected_created_at', editorSession.createdAt);
                 }
 
                 try {
@@ -1304,6 +1313,13 @@
                             responseData = null;
                         }
                     }
+                    if (response.status === 409 && responseData?.detail?.code === 'question_revision_conflict') {
+                        if (EditorState.isCurrent(editorSession)) {
+                            EditorState.markConflict(editorSession);
+                            showToast('版本冲突：原题已被修改，本次未保存。请先暂存草稿，再重新打开原题核对。', 'warning');
+                        }
+                        return false;
+                    }
                     if (!response.ok) {
                         let message = `服务器返回错误 HTTP ${response.status}`;
                         message = responseData && (responseData.detail || responseData.message) || message;
@@ -1333,6 +1349,10 @@
                             applyEditorAssetPathMap(data.asset_path_map, editorSession);
                         }
 
+                        if (editorSessionStillCurrent && editorSession.questionId) {
+                            EditorState.acknowledgeRevision(editorSession, data.question);
+                        }
+
                         // Never clear OCR or overwrite fields belonging to a newer
                         // edit/switch that happened after this request started.
                         if (requestStillVisible) {
@@ -1354,7 +1374,8 @@
                             if (remaining.length) {
                                 const retainedId = draft?.id || ('draft-' + Date.now());
                                 const retained = {...(draft || {}), ...data.question, id: retainedId, isDraft: true,
-                                    saved_question_id: data.question.id, version_code: version,
+                                    saved_question_id: data.question.id, revision: data.question.revision ?? null, version_code: version,
+                                    saved_question_created_at: data.question.created_at || editorSession.createdAt,
                                     sub_knowledge_by_version: versionPaths, saved_sub_knowledge_by_version: savedPaths,
                                     classification_by_version: {...(draft?.classification_by_version || {}), ...(requestBackupSnapshot.classification_by_version || {})},
                                     pending_sub_knowledge_versions: remaining, updated_at: new Date().toISOString()};
@@ -1991,7 +2012,7 @@
                     <div class="glass-modal flex max-h-full w-full max-w-lg flex-col rounded-2xl text-slate-800 dark:text-slate-100">
                         <h2 id="questionDeleteTitle" class="px-5 pt-4 text-base font-semibold">删除题目</h2>
                         <div role="region" aria-label="删题影响" tabindex="0" class="min-h-0 space-y-3 overflow-y-auto px-5 py-3 text-sm">
-                            <p id="questionDeleteDescription">确认后，这道题将从题库移除。</p>
+                            <p id="questionDeleteDescription">确认后，这道题将从题库移除，同时删除本题修订历史，已独立归档的试卷不受影响。</p>
                             <p data-impact-changed class="hidden font-medium text-amber-800 dark:text-amber-300">删题影响已变化，请核对更新后的内容。</p>
                             <p data-impact-summary></p>
                             <ul data-impact-papers class="space-y-2"></ul>

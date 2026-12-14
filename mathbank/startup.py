@@ -174,6 +174,9 @@ async def app_lifespan(_app: '_host.FastAPI'):
     if _host.IS_TESTING:
         yield
         return
+    from mathbank import call_ledger
+    from mathbank.paths import AI_USAGE_TOTALS_PATH
+    call_ledger.enable_history(AI_USAGE_TOTALS_PATH)
     from mathbank.tiered_storage import get_storage
     tiered_storage = get_storage()
     if tiered_storage:
@@ -205,6 +208,7 @@ async def app_lifespan(_app: '_host.FastAPI'):
             import asyncio
             await asyncio.to_thread(_host.DATABASE_EXPORT_QUEUE.close)
         _host.DOCUMENT_TASKS.shutdown(wait=False)
+        call_ledger.save_history()
 
 async def security_and_heartbeat_middleware(request: '_host.Request', call_next):
     _host.LAST_ACTIVE_TIME = _host.time.time()

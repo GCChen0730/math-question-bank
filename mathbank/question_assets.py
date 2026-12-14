@@ -368,8 +368,33 @@ def rollback_question_asset_promotions(host, promotions: 'list[tuple[host.Path, 
             print(f'[Storage Rollback] Failed to restore a promoted asset: {type(exc).__name__}')
 
 
+def snapshot_references(revisions, papers):
+    """Shared by online cleanup and offline backup, including hidden references."""
+    from mathbank.question_history import decode_revision
+
+    def assets(question):
+        paths = question.get('image_paths')
+        if not isinstance(paths, list):
+            raise ValueError('快照插图记录损坏')
+        yield from paths
+        yield from structured_question_assets(
+            question.get('content_tikz_assets'), question.get('answer_tikz_assets'),
+            legacy_reference=question.get('tikz_reference_image_path'))
+        yield from embedded_question_assets(question.get('content'), question.get('answer_markdown'),
+                                            question.get('review'))
+
+    for question_id, revision, raw in revisions:
+        data = decode_revision(raw, question_id, revision)
+        yield from data['stored_images']
+        yield from assets(data['question'])
+    for (raw,) in papers:
+        from mathbank.paper_archive import archived_questions
+        for question in archived_questions(raw):
+            yield from assets(question)
+
+
 def _referenced_question_assets(host, db: 'host.Session') -> 'set[host.Path]':
-    """Resolve every stored question image reference with one database query."""
+    """Resolve current and frozen images; never clean up on invalid snapshots."""
     resolved_references: set[host.Path] = set()
     rows = db.query(host.Question._image_paths, host.Question.content, host.Question.answer_markdown, host.Question.review, host.Question._content_tikz_assets, host.Question._answer_tikz_assets, host.Question.tikz_reference_image_path).yield_per(250)
     for raw_paths, content, answer_markdown, review, content_assets, answer_assets, legacy_reference in rows:
@@ -390,6 +415,12 @@ def _referenced_question_assets(host, db: 'host.Session') -> 'set[host.Path]':
             except host.AssetSecurityError:
                 continue
             resolved_references.add(resolved)
+    from mathbank.database import QuestionRevision, Paper
+    revisions = db.query(QuestionRevision.question_id, QuestionRevision.revision,
+                         QuestionRevision.snapshot_json).yield_per(100)
+    for path in snapshot_references(revisions, db.query(Paper.metadata_json).yield_per(10)):
+        resolved_references.add(host.resolve_upload_asset(
+            path, uploads_dir=host.UPLOAD_DIR, url_prefix=host.UPLOAD_DIR_REL, require_file=False))
     return resolved_references
 
 

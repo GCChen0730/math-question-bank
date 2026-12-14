@@ -63,13 +63,76 @@ def test_parse_ai_json_accepts_json_null():
     assert parse_ai_json("null") is None
 
 
-def test_parse_ai_json_removes_markdown_fence_and_prose():
-    raw = """```json
-以下是结果：
-{"questions": []}
-```"""
-
+@pytest.mark.parametrize("opening", ["```", "```json", "```JSON  "])
+def test_parse_ai_json_accepts_complete_fence(opening):
+    raw = opening + '\r\n{"questions": []}\r\n```'
     assert parse_ai_json(raw) == {"questions": []}
+
+
+@pytest.mark.parametrize("raw", [
+    '```json\n以下是结果：\n{"questions": []}\n```',
+    '前言 {"questions": []}', '{"questions": []} 后记',
+    '```json\n{"questions": []}', '{"questions": []}\n```',
+    '```python\n{}\n```', '{} []', '{"outer":{"x":1}',
+])
+def test_parse_ai_json_rejects_prose_incomplete_fences_and_partial_values(raw):
+    with pytest.raises(json.JSONDecodeError):
+        parse_ai_json(raw)
+
+
+@pytest.mark.parametrize("raw", [
+    '{"private-key":1,"private-key":2}',
+    r'{"questions":[{"private-key":1,"private-\u006bey":2}]}',
+    '```json\n{"private-key":1,"private-key":1}\n```',
+    r'{"content":"\sqrt{2}","private-key":1,"private-key":2}',
+])
+def test_duplicate_keys_rejected_without_echoing_keys_even_after_repair(raw):
+    with pytest.raises(ValueError, match="重复字段") as error:
+        parse_ai_json(raw)
+    assert "private-key" not in str(error.value)
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
+@pytest.mark.parametrize("template", ["%s", r'{"content":"\sqrt{2}","scores":[%s]}'])
+def test_rejects_nonfinite_even_after_string_repair(token, template):
+    with pytest.raises(ValueError, match="非有限数值"):
+        parse_ai_json(template % token)
+
+
+@pytest.mark.parametrize("box", ['[NaN,0,Infinity,300]', '{"left":1e999,"top":0,"right":1,"bottom":2}'])
+def test_only_pdf_vision_may_discard_bad_coordinates_for_review(box):
+    page = '{"markdown":"text","figures":[{"bbox":' + box + '}]}'
+    expected = {"markdown": "text", "figures": [{"bbox": []}]}
+    with pytest.raises(ValueError, match="非有限数值"):
+        parse_ai_json(page)
+    complete = page.replace('"markdown"', '"page_complete":true,"warnings":[],"ignored_candidates":[],"markdown"')
+    expected.update(page_complete=True, warnings=[], ignored_candidates=[])
+    assert parse_ai_json(complete) == expected
+    region = complete.replace('"markdown"', '"id":"r1","markdown"')
+    assert parse_ai_json('{"regions":[' + region + ']}') == {"regions": [{**expected, 'id': 'r1'}]}
+
+
+@pytest.mark.parametrize("raw", [
+    'NaN', '{"bbox":[0,0,NaN,3]}', '{"figures":[{"bbox":[0,0,NaN,3],"other":1e999}]}',
+    '{"regions":[{"figures":[{"bbox":[[Infinity]]}]}]}',
+    '{"figures":[{"bbox":{"top":1,"top":NaN}}]}',
+])
+def test_pdf_vision_still_rejects_duplicates_and_non_coordinate_nonfinite_values(raw):
+    with pytest.raises(ValueError, match="非有限数值|重复字段"):
+        parse_ai_json(raw)
+
+
+def test_repair_diagnostics_have_no_response_text_and_reset_for_each_call():
+    report = {"other": 1}
+    raw = r'{"content":"private-text \fillin \sqrt{2}"}'
+    assert parse_ai_json(raw, diagnostics=report)["content"] == r"private-text \fillin \sqrt{2}"
+    assert report == {"other": 1, "json_repairs": ["fillin", "string_escapes"]}
+    valid = '[{"x":1.5e2},{"x":"NaN"}]'
+    assert parse_ai_json(valid, diagnostics=report) == json.loads(valid)
+    assert report["json_repairs"] == []
+    with pytest.raises(ValueError, match="重复字段"):
+        parse_ai_json(raw[:-1] + ',"content":"private-text"}', diagnostics=report)
+    assert report["json_repairs"] == []
 
 
 def test_parse_ai_json_repairs_literal_controls_and_latex_backslashes():

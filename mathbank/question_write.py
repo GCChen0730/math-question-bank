@@ -353,7 +353,9 @@ def create_question(
     except Exception as e:
         db.rollback()
         host.rollback_question_asset_promotions(asset_promotions)
-        raise host.HTTPException(status_code=400, detail=f"保存题目失败: {str(e)}")
+        if isinstance(e, (ValueError, host.AssetSecurityError)):
+            raise host.HTTPException(status_code=400, detail=f"保存题目失败: {str(e)}") from e
+        raise host.HTTPException(status_code=400, detail="保存题目失败，请检查数据后重试。") from e
 
     # Everything below is compensating or response work after the durable
     # success boundary; none of it may turn the write into a misleading 400.
@@ -400,6 +402,8 @@ def update_question(
     image_paths,
     duplicate_snapshot_hash,
     duplicate_override,
+    expected_revision=None,
+    expected_created_at=None,
 ):
     host.require_expected_curriculum_version(expected_version_code)
     db_question = db.query(host.Question).filter(host.Question.id == question_id).first()
@@ -411,6 +415,8 @@ def update_question(
     duplicate_warning = ""
     old_images = list(db_question.image_paths)
     try:
+        from mathbank.question_history import save_previous_revision
+        save_previous_revision(db, db_question, expected_revision, host.get_active_version_code(), expected_created_at)
         parsed_sub_knowledge = host.normalize_sub_knowledge(sub_knowledge) if sub_knowledge is not None else None
         parsed_knowledge_points = (
             host.normalize_question_points(json.loads(knowledge_points), db)
@@ -555,7 +561,11 @@ def update_question(
     except Exception as e:
         db.rollback()
         host.rollback_question_asset_promotions(asset_promotions)
-        raise host.HTTPException(status_code=400, detail=f"更新题目失败: {str(e)}")
+        if isinstance(e, host.HTTPException) and e.status_code == 409:
+            raise
+        if isinstance(e, (ValueError, host.AssetSecurityError)):
+            raise host.HTTPException(status_code=400, detail=f"更新题目失败: {str(e)}") from e
+        raise host.HTTPException(status_code=400, detail="更新题目失败，请检查数据后重试。") from e
 
     # The question is already durably updated at this point.  Best-effort
     # cleanup and response assembly must not turn success into a false failure.

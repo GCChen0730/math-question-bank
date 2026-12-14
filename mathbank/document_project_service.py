@@ -250,7 +250,7 @@ class DocumentProjectService:
             if not metadata.get("has_draft"):
                 draft = project_draft_from_task(project_id, {**snapshot, "task_id": task_id})
                 try:
-                    saved = self.save_draft(project_id, draft, metadata["revision"])
+                    saved = self.save_draft(project_id, draft, metadata["revision"], initial_machine=True)
                     if metadata["revision"] == 0 and saved["revision"] == 1:
                         receipt = {"schema": _INITIAL_REVISION_SCHEMA, "origin": "first_machine_draft",
                             "project_id": project_id, "task_id": task_id,
@@ -301,13 +301,13 @@ class DocumentProjectService:
                 source_pages=metadata["source_pages"])
         return metadata
 
-    def save_draft(self, project_id, draft, expected_revision):
+    def save_draft(self, project_id, draft, expected_revision, *, initial_machine=False):
         draft = deepcopy(draft)
         questions = draft.get("questions", [])
         if not isinstance(questions, list):
             raise DocumentProjectError("工程题卡必须为列表。")
         draft["questions"] = self.question_ids(project_id, questions)
-        result = self.store.save_draft(project_id, draft, expected_revision)
+        result = self.store.save_draft(project_id, draft, expected_revision, initial_machine=initial_machine)
         return {**self.metadata(result["metadata"]), "revision":result["revision"], "draft":result["payload"]}
 
     def fork(self, project_id, draft=None):

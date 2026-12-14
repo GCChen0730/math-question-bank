@@ -152,7 +152,7 @@ def test_cut_undo_paste_shared_answer_and_private_tikz_draft_assets():
 def test_save_retains_other_version_subdivisions_in_a_linked_draft():
     run_js(r"""
       window.activeCurriculumVersion='A';window.editorCurriculumVersion='A';
-      EditorState.useQuestion({id:7});elements.editContent.value='跨版本题目';
+      EditorState.useQuestion({id:7,revision:1});elements.editContent.value='跨版本题目';
       backupEditorState(7);
       const pending={compulsory:'选择性必修三',chapter:'第七章 概率',knowledge:'7.1 条件概率'};
       editorSubKnowledgeByVersion.B=[pending];
@@ -160,12 +160,13 @@ def test_save_retains_other_version_subdivisions_in_a_linked_draft():
       const work=saveQuestion(true),request=requests.at(-1);
       assert.equal(request.options.body.get('expected_version_code'),'A');
       assert.equal(request.options.body.get('sub_knowledge'),null,'metadata-only saves omit relation edits so existing rows survive');
-      request.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7,
+      request.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7,revision:2,
         content:'跨版本题目',image_paths:[],sub_knowledge:[]}})});
       assert.equal(await work,true);
       const drafts=getLocalStorageDrafts();
       assert.equal(drafts.length,1);
       assert.equal(drafts[0].saved_question_id,7);
+      assert.equal(drafts[0].revision,2);
       assert.deepEqual(drafts[0].sub_knowledge_by_version.B,[pending]);
       assert.deepEqual(drafts[0].pending_sub_knowledge_versions,['B']);
       assert(toasts.some(message=>message.includes('草稿保留了 B')));
@@ -176,7 +177,7 @@ def test_save_retains_other_version_subdivisions_in_a_linked_draft():
 @pytest.mark.parametrize('edit_during_save', [False, True])
 def test_save_promotes_current_urls_and_saved_baseline_without_losing_later_edits(edit_during_save):
     run_js('const editDuringSave=' + json.dumps(edit_during_save) + r""";
-      EditorState.useQuestion({id:7});
+      EditorState.useQuestion({id:7,revision:1});
       elements.editContent.value='题干 '+mark(old);
       elements.editAnswerMarkdown.value='解析 '+mark(old);
       TikzState.contentAssets=[{id:'drawing',image_path:old,tikz_code:'literal '+old,
@@ -189,7 +190,7 @@ def test_save_promotes_current_urls_and_saved_baseline_without_losing_later_edit
       if(editDuringSave) elements.editContent.value+=' 保存期间新输入';
       const cursor=elements.editContent.value.length;
       elements.editContent.selectionStart=cursor;elements.editContent.selectionEnd=cursor;
-      request.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7},
+      request.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7,revision:2},
         asset_path_map:{[old]:final,[reference]:finalReference}})});
       assert.equal(await work,true,JSON.stringify(toasts));
       assert.equal(elements.editContent.value,'题干 '+mark(final)+(editDuringSave?' 保存期间新输入':''));
@@ -221,7 +222,7 @@ def test_stale_editor_response_cannot_migrate_new_question():
 @pytest.mark.parametrize('edit_during_save', [False, True])
 def test_review_images_survive_draft_save_mapping_and_later_edit(edit_during_save):
     run_js('const editDuringSave=' + json.dumps(edit_during_save) + r"""
-      EditorState.useQuestion({id:7});
+      EditorState.useQuestion({id:7,revision:1});
       elements.editContent.value='题干';elements.editAnswerMarkdown.value='正确解析';
       elements.editReview.value='错误示范 '+mark(old);
       syncEditorImageReferences();backupEditorState(7);
@@ -234,7 +235,7 @@ def test_review_images_survive_draft_save_mapping_and_later_edit(edit_during_sav
       assert.equal(request.options.body.get('review'),'错误示范 '+mark(old));
       if(editDuringSave) elements.editReview.value+=' 保存期间新评析 '+mark(reference);
       const later=editDuringSave?' 保存期间新评析 '+mark(reference):'';
-      request.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7},
+      request.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7,revision:2},
         asset_path_map:{[old]:final}})});
       assert.equal(await work,true);
       assert.equal(elements.editReview.value,'错误示范 '+mark(final)+later);
@@ -244,7 +245,7 @@ def test_review_images_survive_draft_save_mapping_and_later_edit(edit_during_sav
       assert.deepEqual(new Set(editorAssetReferences()),new Set(editDuringSave?[final,reference]:[final]));
       const next=saveQuestion(true);const nextRequest=requests.at(-1);
       assert.equal(nextRequest.options.body.get('review'),elements.editReview.value);
-      nextRequest.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7}})});
+      nextRequest.resolve({ok:true,status:200,json:async()=>({status:'success',question:{id:7,revision:3}})});
       assert.equal(await next,true);
       assert.equal(isEditorModified(),false);
     """)

@@ -35,7 +35,7 @@ def bind_host(host) -> None:
     _host = host
 
 @router.get('/api/questions')
-def list_questions(q: str=None, search: str=None, search_rule: Optional[List[str]]=Query(None), compulsory: str=None, category_compulsory: str=None, chapter: str=None, category_chapter: str=None, knowledge: str=None, category_knowledge: str=None, include_sub_knowledge: bool=False, sub_knowledge: Optional[List[str]]=Query(None), sub_knowledge_mode: str='any', knowledge_point_codes: Optional[List[str]]=Query(None), knowledge_point_mode: str='any', knowledge_point_role: str='main', knowledge_point_status: str='all', knowledge_point_unlabeled: bool=False, qtype: str=None, question_type: str=None, difficulty: str=None, source: str=None, page: Optional[int]=None, page_size: int=20, sort: str='desc', db: Session=Depends(get_db)):
+def list_questions(q: str=None, search: str=None, search_rule: Optional[List[str]]=Query(None), compulsory: str=None, category_compulsory: str=None, chapter: str=None, category_chapter: str=None, knowledge: str=None, category_knowledge: str=None, include_sub_knowledge: bool=False, sub_knowledge: Optional[List[str]]=Query(None), sub_knowledge_mode: str='any', knowledge_point_codes: Optional[List[str]]=Query(None), knowledge_point_mode: str='any', knowledge_point_role: str='main', knowledge_point_status: str='all', knowledge_point_unlabeled: bool=False, qtype: str=None, question_type: str=None, difficulty: str=None, source: str=None, quality: str=None, page: Optional[int]=None, page_size: int=20, sort: str='desc', db: Session=Depends(get_db)):
     search_q = q or search
     comp_val = compulsory or category_compulsory
     chap_val = chapter or category_chapter
@@ -52,8 +52,10 @@ def list_questions(q: str=None, search: str=None, search_rule: Optional[List[str
             query = query.options(_host.selectinload(_host.Question.curriculum_mappings).selectinload(_host.QuestionCurriculum.sub_knowledge_rows), _host.selectinload(_host.Question.knowledge_points))
         from mathbank.question_ordering import library_list_order
         from mathbank.question_search import apply_question_search, apply_question_search_rules, decode_question_search_rule, MAX_SEARCH_RULES
+        from mathbank.question_search import apply_quality_filter
         query = apply_question_search(query, search_q, order_plan=read_snapshot.order_plan)
         try:
+            query = apply_quality_filter(query, quality)
             if search_rule and len(search_rule) > MAX_SEARCH_RULES:
                 raise ValueError(f'最多可添加 {MAX_SEARCH_RULES} 条关键词条件')
             query = apply_question_search_rules(query, [decode_question_search_rule(rule) for rule in search_rule or []])
@@ -67,7 +69,7 @@ def list_questions(q: str=None, search: str=None, search_rule: Optional[List[str
         if difficulty:
             query = query.filter(_host.Question.difficulty == difficulty)
         if source:
-            query = query.filter(_host.Question.source.like(f'%{source}%'))
+            query = query.filter(_host.Question.source.contains(source, autoescape=True))
         descending = str(sort).lower() != 'asc'
         if page is not None:
             result = _host.page_questions(query, read_snapshot, page=page, page_size=page_size, descending=descending, single_scan=bool(search_rule or str(search_q or '').strip()))
@@ -95,6 +97,13 @@ def list_association_candidates(q: str='', page: int=Query(1, ge=1), page_size: 
         item['seq_num'] = sequences.get(item['id'])
     return result
 
+@router.get('/api/questions/{question_id}/history')
+def question_history(question_id: int, before_revision: Optional[int] = Query(None, ge=1, le=9223372036854775807),
+                     db: Session = Depends(get_db)):
+    from mathbank.question_history import read_history
+    return read_history(db, question_id, before_revision)
+
+
 @router.get('/api/questions/{question_id}')
 def get_question(question_id: int, db: Session=Depends(get_db)):
     q = db.query(_host.Question).filter(_host.Question.id == question_id).first()
@@ -119,25 +128,50 @@ def create_question(background_tasks: BackgroundTasks, content: str=Form(...), q
 @router.put('/api/questions/{question_id}')
 @serialize_asset_lifecycle
 @serialize_curriculum_write
-def update_question(question_id: int, background_tasks: BackgroundTasks, content: str=Form(...), question_type: str=Form(...), category_compulsory: str=Form(''), category_chapter: str=Form(''), category_knowledge: str=Form(''), sub_knowledge: Optional[str]=Form(None), knowledge_points: Optional[str]=Form(None), expected_version_code: Optional[str]=Form(None), difficulty: str=Form(...), source: str=Form(''), answer_markdown: str=Form(''), review: str=Form(''), tikz_code: str=Form(''), content_tikz_assets: Optional[str]=Form(None), tikz_reference_image_path: str=Form(''), answer_tikz_assets: str=Form('[]'), figure_align: str=Form('right'), figure_align_custom: Optional[bool]=Form(None), figure_size: Optional[str]=Form(None), image_layouts: Optional[str]=Form(None), tags: str=Form(''), related_question_id: str=Form(''), image_paths: str=Form('[]'), duplicate_snapshot_hash: str=Form(''), duplicate_override: str=Form(''), db: Session=Depends(get_db)):
-    return _host.question_write.update_question(_host.sys.modules[_host.__name__], question_id=question_id, background_tasks=background_tasks, content=content, question_type=question_type, category_compulsory=category_compulsory, category_chapter=category_chapter, category_knowledge=category_knowledge, sub_knowledge=sub_knowledge, knowledge_points=knowledge_points, expected_version_code=expected_version_code, difficulty=difficulty, source=source, answer_markdown=answer_markdown, review=review, tikz_code=tikz_code, content_tikz_assets=content_tikz_assets, tikz_reference_image_path=tikz_reference_image_path, answer_tikz_assets=answer_tikz_assets, figure_align=figure_align, figure_align_custom=figure_align_custom, figure_size=figure_size, image_layouts=image_layouts, tags=tags, related_question_id=related_question_id, image_paths=image_paths, duplicate_snapshot_hash=duplicate_snapshot_hash, duplicate_override=duplicate_override, db=db)
+def update_question(question_id: int, background_tasks: BackgroundTasks, content: str=Form(...), question_type: str=Form(...), category_compulsory: str=Form(''), category_chapter: str=Form(''), category_knowledge: str=Form(''), sub_knowledge: Optional[str]=Form(None), knowledge_points: Optional[str]=Form(None), expected_version_code: Optional[str]=Form(None), difficulty: str=Form(...), source: str=Form(''), answer_markdown: str=Form(''), review: str=Form(''), tikz_code: str=Form(''), content_tikz_assets: Optional[str]=Form(None), tikz_reference_image_path: str=Form(''), answer_tikz_assets: str=Form('[]'), figure_align: str=Form('right'), figure_align_custom: Optional[bool]=Form(None), figure_size: Optional[str]=Form(None), image_layouts: Optional[str]=Form(None), tags: str=Form(''), related_question_id: str=Form(''), image_paths: str=Form('[]'), duplicate_snapshot_hash: str=Form(''), duplicate_override: str=Form(''), expected_revision: Optional[int]=Form(None, ge=1, le=9223372036854775806), expected_created_at: Optional[str]=Form(None), db: Session=Depends(get_db)):
+    return _host.question_write.update_question(_host.sys.modules[_host.__name__], expected_revision=expected_revision, expected_created_at=expected_created_at, question_id=question_id, background_tasks=background_tasks, content=content, question_type=question_type, category_compulsory=category_compulsory, category_chapter=category_chapter, category_knowledge=category_knowledge, sub_knowledge=sub_knowledge, knowledge_points=knowledge_points, expected_version_code=expected_version_code, difficulty=difficulty, source=source, answer_markdown=answer_markdown, review=review, tikz_code=tikz_code, content_tikz_assets=content_tikz_assets, tikz_reference_image_path=tikz_reference_image_path, answer_tikz_assets=answer_tikz_assets, figure_align=figure_align, figure_align_custom=figure_align_custom, figure_size=figure_size, image_layouts=image_layouts, tags=tags, related_question_id=related_question_id, image_paths=image_paths, duplicate_snapshot_hash=duplicate_snapshot_hash, duplicate_override=duplicate_override, db=db)
+
+def _save_layout(db, question, align, size, expected_revision, expected_created_at, tasks, operation):
+    from mathbank.question_history import save_previous_revision
+    try:
+        save_previous_revision(db, question, expected_revision, _host.get_active_version_code(), expected_created_at)
+        question.figure_align = align
+        question.figure_align_custom = True
+        if size is not None:
+            question.figure_size = size
+        result = {'status': 'success', 'question_id': question.id, 'revision': question.revision,
+                  'figure_align': align, 'figure_align_custom': True, 'figure_size': question.figure_size}
+        db.commit()
+    except _host.HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise _host.HTTPException(status_code=400, detail='插图排版保存失败，请刷新后重试。') from exc
+    _host.schedule_database_export(tasks, operation=operation)
+    return result
+
 
 @router.post('/api/questions/{question_id}/figure_align')
-def update_question_figure_align(question_id: int, background_tasks: BackgroundTasks, figure_align: str=Form('right'), db: Session=Depends(get_db)):
+@serialize_asset_lifecycle
+@serialize_curriculum_write
+def update_question_figure_align(question_id: int, background_tasks: BackgroundTasks, figure_align: str=Form('right'),
+                                 expected_revision: Optional[int]=Form(None, ge=1), expected_created_at: Optional[str]=Form(None),
+                                 db: Session=Depends(get_db)):
     db_question = db.query(_host.Question).filter(_host.Question.id == question_id).first()
     if not db_question:
         raise _host.HTTPException(status_code=404, detail='未找到对应的题目')
     if figure_align not in _host.FIGURE_ALIGN_VALUES:
         figure_align = 'right'
-    db_question.figure_align = figure_align
-    db_question.figure_align_custom = True
-    db.commit()
-    db.refresh(db_question)
-    _host.schedule_database_export(background_tasks, operation='update_figure_align')
-    return {'status': 'success', 'question_id': question_id, 'figure_align': figure_align, 'figure_align_custom': True}
+    return _save_layout(db, db_question, figure_align, None, expected_revision, expected_created_at,
+                        background_tasks, 'update_figure_align')
 
 @router.post('/api/questions/{question_id}/figure_layout')
-def update_question_figure_layout(question_id: int, background_tasks: BackgroundTasks, figure_align: str=Form(...), figure_size: str=Form(...), db: Session=Depends(get_db)):
+@serialize_asset_lifecycle
+@serialize_curriculum_write
+def update_question_figure_layout(question_id: int, background_tasks: BackgroundTasks, figure_align: str=Form(...),
+                                  figure_size: str=Form(...), expected_revision: Optional[int]=Form(None, ge=1),
+                                  expected_created_at: Optional[str]=Form(None), db: Session=Depends(get_db)):
     db_question = db.query(_host.Question).filter(_host.Question.id == question_id).first()
     if not db_question:
         raise _host.HTTPException(status_code=404, detail='未找到对应的题目')
@@ -146,13 +180,8 @@ def update_question_figure_layout(question_id: int, background_tasks: Background
     figure_size = str(figure_size or '').strip()
     if figure_size not in _host.FIGURE_SIZE_VALUES:
         raise _host.HTTPException(status_code=400, detail='无效的插图尺寸')
-    db_question.figure_align = figure_align
-    db_question.figure_align_custom = True
-    db_question.figure_size = figure_size
-    db.commit()
-    db.refresh(db_question)
-    _host.schedule_database_export(background_tasks, operation='update_figure_layout')
-    return {'status': 'success', 'question_id': question_id, 'figure_align': db_question.figure_align, 'figure_align_custom': True, 'figure_size': _host.normalize_figure_size(db_question.figure_size)}
+    return _save_layout(db, db_question, figure_align, figure_size, expected_revision, expected_created_at,
+                        background_tasks, 'update_figure_layout')
 
 @router.get('/api/questions/{question_id}/associated')
 def get_associated_questions(question_id: int, db: Session=Depends(get_db)):
@@ -194,7 +223,7 @@ def associate_questions_endpoint(background_tasks: BackgroundTasks, question_id:
         return {'status': 'success', 'message': '关联成功'}
     except Exception as e:
         db.rollback()
-        raise _host.HTTPException(status_code=400, detail=f'关联失败: {str(e)}')
+        raise _host.HTTPException(status_code=400, detail='关联失败，请刷新后重试。') from e
 
 @router.delete('/api/questions/{question_id}/associated')
 def remove_association(question_id: int, background_tasks: BackgroundTasks, db: Session=Depends(get_db)):
@@ -215,4 +244,4 @@ def remove_association(question_id: int, background_tasks: BackgroundTasks, db: 
         return {'status': 'success', 'message': '已成功解除所有关联'}
     except Exception as e:
         db.rollback()
-        raise _host.HTTPException(status_code=400, detail=f'解除关联失败: {str(e)}')
+        raise _host.HTTPException(status_code=400, detail='解除关联失败，请刷新后重试。') from e

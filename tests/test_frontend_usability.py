@@ -1082,6 +1082,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 ''' + handler_source + r'''
 
 (async () => {
+  window.PaperStore.questionsMap[1].revision = 4;
   window.setFigureLayout(1, 'center', 'medium');
   window.setFigureLayout(1, 'bottom_right', 'large');
   await tick();
@@ -1095,10 +1096,14 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   editorLayout.figure_size = 'small';
 
   fetchCalls[0].pending.resolve(response(true, {
-    status: 'success', figure_align: 'center', figure_size: 'medium'
+    status: 'success', figure_align: 'center', figure_size: 'medium', revision: 5
   }));
   await tick();
   await tick();
+  if (Object.fromEntries(fetchCalls[0].options.body.entries).expected_revision !== '4'
+      || Object.fromEntries(fetchCalls[1].options.body.entries).expected_revision !== '5') {
+    throw new Error('queued layout did not advance confirmed revision');
+  }
   if (fetchCalls.length !== 2) {
     throw new Error(`second layout write did not start after first success: ${fetchCalls.length}`);
   }

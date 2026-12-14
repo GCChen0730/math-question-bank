@@ -152,7 +152,9 @@ def test_saving_question_replaces_then_removes_single_tikz_reference(
             headers=_headers(),
         )
         assert replaced.status_code == 200
-        assert not old_reference.exists()
+        assert old_reference.exists()  # retained by revision 1 only
+        history = client.get(f'/api/questions/{question.id}/history').json()['data']
+        assert history[0]['question']['tikz_reference_image_path'] == old_url
         assert new_reference.exists()
         assert replaced.json()["question"]["image_paths"] == [rendered_url]
         assert replaced.json()["question"]["tikz_reference_image_path"] == new_url
@@ -168,7 +170,7 @@ def test_saving_question_replaces_then_removes_single_tikz_reference(
             headers=_headers(),
         )
         assert removed.status_code == 200
-        assert not new_reference.exists()
+        assert new_reference.exists()  # revision 2 still owns the hidden reference
         assert rendered.exists()
         assert removed.json()["question"]["tikz_reference_image_path"] == ""
     finally:
@@ -239,7 +241,7 @@ def test_multiple_content_tikz_assets_replace_and_delete_independently(
             headers=_headers(),
         )
         assert replaced.status_code == 200
-        assert not paths["ref-one"].exists()
+        assert paths["ref-one"].exists()  # history retains old assets
         assert paths["ref-two"].exists()
         assert paths["ref-new"].exists()
         assert len(replaced.json()["question"]["content_tikz_assets"]) == 2
@@ -254,8 +256,11 @@ def test_multiple_content_tikz_assets_replace_and_delete_independently(
             headers=_headers(),
         )
         assert removed.status_code == 200
-        assert not paths["render-one"].exists()
-        assert not paths["ref-new"].exists()
+        assert paths["render-one"].exists()
+        assert paths["ref-new"].exists()
+        versions = client.get(f'/api/questions/{question.id}/history').json()['data']
+        assert [row['question']['content_tikz_assets'][0]['reference_image_path']
+                for row in versions] == [urls['ref-new'], urls['ref-one']]
         assert paths["render-two"].exists()
         assert paths["ref-two"].exists()
         assert removed.json()["question"]["content_tikz_assets"] == [second]

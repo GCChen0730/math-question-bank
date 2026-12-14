@@ -304,7 +304,7 @@
         }
     };
 
-    window.savePaperToDb = async function () {
+    window.savePaperToDb = async function (archived = false) {
         const cart = window.PaperStore.cart;
         if (cart.length === 0) {
             if (window.showToast) window.showToast('卷面为空，无法保存试卷', 'warning');
@@ -315,7 +315,15 @@
         const expectedCartSignature = getPaperCartSignature();
 
         try {
+            if (archived) {
+                await Promise.all(cart.map(item => window.waitForFigureLayoutWrite(item.id)));
+                if (!isPaperCartSnapshotCurrent(expectedCartSignature, '保存试卷')) return;
+            }
             if (!await ensurePaperCartReady('保存试卷', expectedCartSignature)) return;
+            if (archived && cart.some(item => window.hasPendingFigureLayoutWrite(item.id))) {
+                window.showToast?.('配图排版正在保存，请稍后重新归档。', 'warning');
+                return;
+            }
             const payload = {
                 title: window.PaperStore.meta.title,
                 subtitle: window.PaperStore.meta.subtitle,
@@ -324,7 +332,12 @@
                 show_notice: window.PaperStore.meta.show_notice !== false,
                 show_secret: window.PaperStore.meta.show_secret !== false,
                 solution_space_default: window.PaperStore.meta.solution_space_default,
-                questions: cart
+                archived: archived === true,
+                questions: archived ? cart.map(item => {
+                    const checked = window.PaperStore.questionsMap[item.id];
+                    if (!Number.isSafeInteger(checked?.revision)) throw new Error('缺少题目版本');
+                    return {...item, expected_revision: checked.revision, expected_created_at: checked.created_at};
+                }) : cart
             };
 
             const res = await fetch('/api/paper/save', {
@@ -335,7 +348,7 @@
 
             const data = await res.json();
             if (data.status === 'success') {
-                if (window.showToast) window.showToast('试卷已保存到数据库，题目引用次数已自动更新！', 'success');
+                if (window.showToast) window.showToast(archived ? '已归档，可在试卷记录中只读查看和导出。' : '试卷已保存到数据库，题目引用次数已自动更新！', 'success');
             } else {
                 if (window.showToast) window.showToast(data.message || '保存失败', 'error');
             }
@@ -399,7 +412,7 @@
                 return `
                     <article class="saved-paper-card">
                         <div class="saved-paper-card-heading">
-                            <span class="saved-paper-type-badge">${escapeHtml(typeLabel)}</span>
+                            <span class="saved-paper-type-badge">${paper.damaged ? '损坏' : paper.archived ? '只读归档' : '动态卷'} · ${escapeHtml(typeLabel)}</span>
                             <h4 title="${title}">${title}</h4>
                         </div>
                         <div class="saved-paper-card-meta">
@@ -408,9 +421,10 @@
                             <span><i class="fa-regular fa-clock" aria-hidden="true"></i> ${escapeHtml(dateText)}</span>
                         </div>
                         <p class="saved-paper-card-note">${subtitle}</p>
+                        ${paper.archived ? '' : `<button type="button" class="glass-btn" onclick="previewSavedPaper(${paperId})">查看分析</button>`}
                         <div class="saved-paper-card-actions">
-                            <button type="button" class="saved-paper-load-action" onclick="loadSavedPaper(${paperId})" title="载入试卷至智能组卷工作区">
-                                <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i><span>载入试卷</span>
+                            <button type="button" class="saved-paper-load-action" onclick="loadSavedPaper(${paperId})" title="${paper.archived ? '预览归档内容及试卷分析' : '载入试卷至智能组卷工作区'}">
+                                <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i><span>${paper.archived ? '预览分析' : '载入试卷'}</span>
                             </button>
                             <button type="button" class="saved-paper-pdf-action" onclick="quickExportPaperPdf(${paperId})" title="快速编译 PDF">
                                 <i class="fa-solid fa-file-pdf" aria-hidden="true"></i><span>导出 PDF</span>
@@ -571,7 +585,7 @@
                             <div class="flex-1 min-w-0 pr-4">
                                 <div class="flex items-center space-x-2 mb-1">
                                     <span class="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border ${typeInfo.color}">
-                                        ${typeInfo.label}
+                                        ${p.archived ? '只读归档 · ' : ''}${typeInfo.label}
                                     </span>
                                     <h4 class="font-bold text-slate-800 dark:text-slate-100 text-sm truncate group-hover:text-brand-600 transition-colors">${escapeHtml(p.title)}</h4>
                                 </div>
@@ -585,7 +599,7 @@
                             <div class="flex items-center space-x-2 shrink-0">
                                 <button onclick="loadSavedPaper(${p.id})" class="px-3 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 active:scale-95 text-white text-xs font-semibold shadow-sm transition-all flex items-center space-x-1" title="载入试卷至工作台">
                                     <i class="fa-solid fa-arrow-right-to-bracket text-[11px]"></i>
-                                    <span>载入试卷</span>
+                                    <span>${p.archived ? '预览分析' : '载入试卷'}</span>
                                 </button>
                                 <button onclick="quickExportPaperPdf(${p.id})" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-semibold shadow-sm transition-all flex items-center space-x-1" title="快速编译 PDF">
                                     <i class="fa-solid fa-file-pdf text-[11px]"></i>
@@ -608,7 +622,119 @@
         }
     };
 
+    // Independent preview: never seed the editable cart, answer cache or local storage.
+    function showSavedPaperPreview(paper) {
+        const modal = document.createElement('div');
+        modal.className = 'fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-labelledby', 'paperPreviewTitle');
+        modal.innerHTML = `<div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="p-4 flex items-center gap-2 border-b"><h3 id="paperPreviewTitle" class="font-bold flex-1 truncate"></h3>
+            <button type="button" class="glass-btn" data-modal-close>关闭</button></div>
+            <div class="overflow-y-auto p-4 space-y-3"><div class="flex flex-wrap gap-2"></div><section class="space-y-2"></section></div></div>`;
+        const title = modal.querySelector('h3');
+        title.textContent = `${paper.archived ? '只读归档' : '动态卷'} · ${paper.title}`;
+        const close = () => { window.MathBankModal.close(modal); modal.remove(); };
+        modal.querySelector('[data-modal-close]').onclick = close;
+        const section = modal.querySelector('section');
+        const controls = section.previousElementSibling;
+        const add = (parent, tag, text, style = '') => {
+            const node = document.createElement(tag);
+            node.className = style;
+            node.textContent = text;
+            parent.append(node);
+            return node;
+        };
+        if (paper.archived) {
+            for (const [target, label] of [['pdf', 'PDF 预览'], ['word', 'Word'], ['tex', 'LaTeX'], ['bundle', '全套 ZIP']]) {
+                const button = add(controls, 'button', label, 'glass-btn');
+                button.type = 'button';
+                button.onclick = async () => {
+                    if (button.disabled) return;
+                    button.disabled = true;
+                    button.setAttribute('aria-busy', 'true');
+                    try {
+                        if (target === 'pdf') await window.quickExportPaperPdf(paper.id, paper);
+                        else await downloadSavedArchive(paper, target);
+                    } finally {
+                        button.disabled = false;
+                        button.removeAttribute('aria-busy');
+                    }
+                };
+            }
+        }
+        const labels = new Map((paper.question_types || []).map(t => [t.value, t.label]));
+        const typeName = key => labels.get(key) || getQuestionTypeCn(key);
+        const difficultyName = key => window.systemMetadata?.difficulties?.find(d => d.value === key)?.label || key;
+        const summary = (values, unit, label) => Object.entries(values).map(([k, n]) => `${label(k)} ${n}${unit}`).join(' · ') || '暂无';
+        const analysis = paper.analysis;
+        if (paper.subtitle) add(section, 'p', paper.subtitle);
+        add(section, 'h4', `共 ${paper.questions.length} 题 · ${paper.total_score} 分 · 缺答案 ${analysis.missing_answers} 题`, 'font-bold');
+        add(section, 'p', '题型：' + summary(analysis.type_scores, '分', typeName));
+        add(section, 'p', '难度：' + summary(analysis.difficulty_scores, '分', difficultyName));
+        add(section, 'p', '已确认知识点：' + summary(analysis.knowledge_counts, '题', key => key));
+        const sections = getNumberedPaperSections(paper.questions, paper, item => item.question);
+        document.body.appendChild(modal);
+        window.MathBankModal.open(modal, { onEscape: close });
+        for (const {type, items} of sections) {
+            add(section, 'h4', typeName(type), 'font-bold pt-4');
+            for (const item of items) {
+                const question = item.question;
+                const card = add(section, 'article', '', 'border rounded-xl p-4 space-y-2');
+                add(card, 'h5', `第 ${item.questionNumber} 题 · ${item.score} 分`, 'font-semibold');
+                const version = Number.isSafeInteger(question.revision) ? ` · v${question.revision}` : '';
+                add(card, 'p', `${paper.archived ? '归档时来源' : '当前来源'}：${question.source || '未填写'}${version}`, 'text-xs break-words');
+                const stem = add(card, 'div', '', 'prose dark:prose-invert max-w-none');
+                window.renderQuestionPreviewContent(stem, question.content, {imageLayouts: question.image_layouts});
+                const details = add(card, 'details', '');
+                add(details, 'summary', '答案与解析', 'cursor-pointer');
+                details.ontoggle = () => {
+                    if (!details.open || details.childElementCount > 1) return;
+                    const answer = add(details, 'div', '', 'prose dark:prose-invert max-w-none');
+                    window.renderReadOnlyQuestionAnswer(answer, question);
+                    if (!answer.textContent.trim() && !answer.querySelector('img')) answer.textContent = '暂无答案与解析。';
+                };
+            }
+        }
+    }
+
+    async function downloadSavedArchive(paper, target) {
+        const payload = {archive_id: paper.id, archive_digest: paper.archive_digest};
+        const key = target === 'word' ? 'word' : `archive:${target}:${paper.id}`;
+        if (!beginPaperAction(key, '导出归档')) return;
+        try {
+            if (target === 'word') {
+                if (await ensurePandocForWordExport()) await generateAndDownloadWord({...payload, title: paper.title, paper_type: paper.paper_type});
+                return;
+            }
+            const response = await fetch(`/api/paper/export/${target}`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+            });
+            if (!response.ok) {
+                const error = await response.json();
+                window.showToast?.(paperExportErrorMessage(response, error, '导出失败'), 'error');
+                return;
+            }
+            rememberPaperExportPreflight(response);
+            const url = URL.createObjectURL(await response.blob());
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `试卷归档-${paper.id}-${target}.zip`;
+            link.click();
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            window.showToast?.('归档导出失败，请重试。', 'error');
+        } finally {
+            finishPaperAction(key);
+        }
+    }
+
+    window.previewSavedPaper = paperId => window.loadSavedPaper(paperId, true);
     window.loadSavedPaper = async function (paperId) {
+        const previewOnly = arguments[1] === true;
+        const sequence = (window.loadSavedPaper.sequence || 0) + 1;
+        window.loadSavedPaper.sequence = sequence;
         try {
             if (window.showToast) window.showToast('正在载入试卷数据...', 'info');
 
@@ -617,6 +743,11 @@
             if (data.status === 'success' && data.data) {
                 const paper = data.data;
 
+                if (window.loadSavedPaper.sequence !== sequence) return;
+                if (paper.archived || previewOnly) {
+                    showSavedPaperPreview(paper);
+                    return;
+                }
                 // Update metadata
                 window.PaperStore.meta.title = paper.title || '未命名试卷';
                 window.PaperStore.meta.subtitle = paper.subtitle || '';
@@ -688,15 +819,17 @@
         }
     };
 
-    window.quickExportPaperPdf = async function (paperId) {
+    window.quickExportPaperPdf = async function (paperId, preview = null) {
         const actionKey = `saved-pdf:${paperId}`;
         if (!beginPaperAction(actionKey, '导出历史试卷 PDF')) return;
+        const tab = window.open('', '_blank');
+        setPdfTabLoadingState(tab, '试卷 PDF 编译中', '📄', '正在读取并编译保存的试卷…');
         try {
-            const res = await fetch(`/api/papers/${paperId}`);
-            const data = await res.json();
-            if (data.status === 'success' && data.data) {
+            const data = preview ? {status: 'success', data: preview} : await (await fetch(`/api/papers/${paperId}`)).json();
+            if (data.status !== 'success' || !data.data) throw new Error('无法读取试卷');
+            {
                 const paper = data.data;
-                const cartQuestions = (paper.questions || []).map(item => ({
+                const cartQuestions = paper.archived ? null : (paper.questions || []).map(item => ({
                     id: item.id,
                     score: item.score,
                     solution_space_lines: item.solution_space_lines,
@@ -706,13 +839,11 @@
                     figure_size: getQuestionFigSize(item.question)
                 }));
 
-                const tab = window.open('', '_blank');
-                setPdfTabLoadingState(tab, '📄 试卷 PDF 编译中', '📄', `正在在线静默编译《${paper.title}》高清 PDF...`);
 
                 const pdfRes = await fetch('/api/paper/export/pdf', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
+                    body: JSON.stringify(paper.archived ? {archive_id: paper.id, archive_digest: paper.archive_digest} : {
                         title: paper.title,
                         subtitle: paper.subtitle,
                         paper_type: paper.paper_type,
@@ -729,6 +860,12 @@
                     const url = URL.createObjectURL(blob);
                     if (tab && !tab.closed) {
                         tab.location.href = url;
+                    } else {
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = `试卷-${paperId}.pdf`;
+                        link.click();
+                        URL.revokeObjectURL(url);
                     }
                 } else {
                     let errorData = {};
@@ -740,7 +877,8 @@
                 }
             }
         } catch (e) {
-            console.error('Quick export PDF failed:', e);
+            if (tab && !tab.closed) setPdfTabErrorState(tab, '导出失败', null, '请重新打开试卷记录。');
+            window.showToast?.('读取试卷或导出 PDF 失败。', 'error');
         } finally {
             finishPaperAction(actionKey);
         }
@@ -792,6 +930,8 @@
         if (!figureLayoutWrites[qid]) {
             figureLayoutWrites[qid] = {
                 revision: 0,
+                questionRevision: q.revision,
+                createdAt: q.created_at,
                 pending: 0,
                 tail: Promise.resolve(),
                 settled: Promise.resolve(),
@@ -932,13 +1072,25 @@
         formData.append('figure_align', nextAlign);
         formData.append('figure_size', nextSize);
 
-        const requestPromise = writeState.tail.catch(() => undefined).then(() => fetch(
-            `/api/questions/${qid}/figure_layout`,
-            { method: 'POST', body: formData }
-        )).then(async res => {
+        const requestPromise = writeState.tail.catch(() => undefined).then(async () => {
+            const base = writeState.questionRevision;
+            if (base) formData.append('expected_revision', String(base));
+            if (writeState.createdAt) formData.append('expected_created_at', writeState.createdAt);
+            const res = await fetch(`/api/questions/${qid}/figure_layout`, { method: 'POST', body: formData });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.status !== 'success') {
-                throw new Error(data.detail || data.message || `HTTP ${res.status}`);
+                throw new Error(data.detail?.message || data.detail || data.message || `HTTP ${res.status}`);
+            }
+            // Advance only the exact edit base this server-confirmed layout replaced.
+            if (Number.isSafeInteger(base) && data.revision === base + 1) {
+                writeState.questionRevision = data.revision;
+                const current = window.PaperStore.questionsMap[qid];
+                if (current?.revision === base && current.created_at === writeState.createdAt) current.revision = data.revision;
+                const editor = window.EditorState;
+                if (editor?.questionId === qid && editor.revision === base && !editor.revisionConflict
+                        && editor.createdAt === writeState.createdAt && !editor.draftId) {
+                    editor.acknowledgeRevision(editor.snapshot(), {id: qid, revision: data.revision});
+                }
             }
             return data;
         });

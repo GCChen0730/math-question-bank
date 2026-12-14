@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from mathbank.asset_lifecycle import serialize_asset_lifecycle
+from mathbank.paper_archive import InvalidArchive, build_archive, paper_analysis, read_archive
 from mathbank.database import FIGURE_SIZE_VALUES, Paper, PaperQuestion, Question, get_db
 from mathbank.paper_layout import normalize_solution_space_cm, paper_question_overrides
 from mathbank.question_ordering import sequence_mapping
@@ -15,10 +17,19 @@ from mathbank.question_references import export_reference_text, reference_payloa
 from mathbank.question_types import normalize_section_order
 
 
+class PaperInputError(ValueError):
+    """Only user-facing, constant validation messages may leave this route."""
+
+
+def _server_error():
+    return JSONResponse(content={"status": "error", "message": "试卷操作失败，请检查数据库状态后重试。"}, status_code=500)
+
+
 def create_paper_router(
     *,
     get_active_version_code: Callable[[], str],
     schedule_database_export: Callable[..., None],
+    get_question_types: Callable[[], list] = list,
 ) -> APIRouter:
     """Attach the basket and paper history to the application's curriculum and export queue."""
     router = APIRouter()
@@ -42,60 +53,81 @@ def create_paper_router(
                 if qid in q_map
             ]
             return {"status": "success", "data": result}
-        except Exception as e:
-            return JSONResponse(content={"status": "error", "message": str(e)}, status_code=500)
+        except Exception:
+            return _server_error()
 
     @router.post("/api/paper/save")
+    @serialize_asset_lifecycle
     def save_paper(payload: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-        """保存排版好的试卷，自增被选中题目的 usage_count"""
+        """保存动态引用或归档快照；只有动态引用计入 usage_count。"""
         try:
             if not isinstance(payload, dict):
-                raise ValueError("试卷数据格式不正确。")
+                raise PaperInputError("试卷数据格式不正确。")
+            archived = payload.get("archived", False)
+            meta = payload.get("metadata", {})
+            if not isinstance(meta, dict):
+                meta = {}
+            if (type(archived) is not bool or "archive" in payload or "archive" in meta
+                    or "metadata_json" in payload or "archive_id" in payload):
+                raise PaperInputError("归档快照只能由服务器生成。")
             title = str(payload.get("title", "未命名试卷")).strip()
             subtitle = str(payload.get("subtitle", "")).strip()
             paper_type = payload.get("paper_type", "exam")
             questions_payload = payload.get("questions", [])
 
             if not title or len(title) > 200 or len(subtitle) > 200:
-                raise ValueError("试卷标题不能为空，且标题与副标题均不能超过 200 字。")
+                raise PaperInputError("试卷标题不能为空，且标题与副标题均不能超过 200 字。")
             if paper_type not in {"exam", "quiz", "exam_19"}:
-                raise ValueError("不支持的试卷模板。")
+                raise PaperInputError("不支持的试卷模板。")
             if not isinstance(questions_payload, list) or not questions_payload:
-                raise ValueError("试卷中至少需要包含一道题目。")
+                raise PaperInputError("试卷中至少需要包含一道题目。")
             if len(questions_payload) > 200:
-                raise ValueError("单份试卷不能超过 200 道题。")
+                raise PaperInputError("单份试卷不能超过 200 道题。")
 
             normalized_items = []
             question_overrides = {}
             seen_question_ids = set()
             for item in questions_payload:
                 if not isinstance(item, dict):
-                    raise ValueError("试卷题目数据格式不正确。")
-                question_id = int(item.get("id"))
-                score = int(item.get("score", 5))
-                if question_id <= 0 or score < 0 or score > 100:
-                    raise ValueError("题目 ID 或分值不在有效范围内。")
+                    raise PaperInputError("试卷题目数据格式不正确。")
+                if "archive" in item or (archived and "question" in item):
+                    raise PaperInputError("归档题目必须取自题库。")
+                raw_id, raw_score = item.get("id"), item.get("score", 5)
+                if not all(type(v) is int or (isinstance(v, str) and v.strip().isdecimal()) for v in (raw_id, raw_score)):
+                    raise PaperInputError("试卷题目 ID 或分值格式不正确。")
+                question_id, score = int(raw_id), int(raw_score)
+                if not 0 < question_id < 2**63 or score < 0 or score > 100:
+                    raise PaperInputError("题目 ID 或分值不在有效范围内。")
                 if question_id in seen_question_ids:
-                    raise ValueError("同一道题不能在一份试卷中重复出现。")
+                    raise PaperInputError("同一道题不能在一份试卷中重复出现。")
                 seen_question_ids.add(question_id)
                 normalized_items.append((question_id, score))
                 overrides = paper_question_overrides(item)
                 if overrides:
                     question_overrides[str(question_id)] = overrides
 
+            if archived:
+                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             questions = db.query(Question).filter(
                 Question.id.in_(seen_question_ids)
             ).all()
             question_map = {question.id: question for question in questions}
             missing_ids = sorted(seen_question_ids - set(question_map))
             if missing_ids:
-                raise ValueError("试卷中包含已删除或不存在的题目。")
+                raise PaperInputError("试卷中包含已删除或不存在的题目。")
 
+            if archived:
+                for item, (qid, _) in zip(questions_payload, normalized_items):
+                    current = question_map[qid]
+                    stamp = current.created_at.isoformat() + 'Z' if current.created_at else None
+                    if (('expected_revision' in item and (type(item['expected_revision']) is not int
+                            or item['expected_revision'] != current.revision))
+                            or item.get('expected_created_at', stamp) != stamp):
+                        db.rollback()
+                        return JSONResponse(status_code=409, content={'status': 'error',
+                            'message': '题目在核验后发生变化，请重新加载卷面，核对后再归档。'})
             total_score = sum(score for _question_id, score in normalized_items)
 
-            meta = payload.get("metadata", {})
-            if not isinstance(meta, dict):
-                meta = {}
             meta["show_secret"] = payload.get("show_secret", True)
             meta["show_notice"] = payload.get("show_notice", True)
             meta["section_order"] = normalize_section_order(payload.get("section_order", meta.get("section_order")))
@@ -107,17 +139,27 @@ def create_paper_router(
                     payload["solution_space_default"], default=0 if paper_type == "exam_19" else 7,
                 )
 
+            if archived:
+                if not all(type(meta[key]) is bool for key in ("show_secret", "show_notice")):
+                    raise PaperInputError("试卷显示选项格式不正确。")
+                meta["solution_space_default"] = normalize_solution_space_cm(
+                    meta.get("solution_space_default"), default=0 if paper_type == "exam_19" else 7,
+                )
+                meta["archive"] = build_archive(
+                    db, normalized_items, question_map, meta, paper_type, get_active_version_code(),
+                    get_question_types(), title=title, subtitle=subtitle,
+                )
             paper = Paper(
                 title=title,
                 subtitle=subtitle,
                 paper_type=paper_type,
                 total_score=total_score,
-                metadata_json=json.dumps(meta)
+                metadata_json=json.dumps(meta, ensure_ascii=False, allow_nan=False)
             )
             db.add(paper)
             db.flush()
 
-            for idx, (qid, score) in enumerate(normalized_items):
+            for idx, (qid, score) in enumerate([] if archived else normalized_items):
                 pq = PaperQuestion(
                     paper_id=paper.id,
                     question_id=qid,
@@ -128,17 +170,18 @@ def create_paper_router(
                 question = question_map[qid]
                 question.usage_count = (question.usage_count or 0) + 1
 
+            paper_id = paper.id
             db.commit()
             schedule_database_export(background_tasks, operation="save_paper")
-            return {"status": "success", "message": "试卷保存成功！", "paper_id": paper.id}
-        except (TypeError, ValueError) as e:
+            return {"status": "success", "message": "试卷保存成功！", "paper_id": paper_id, "archived": archived}
+        except (TypeError, ValueError, OverflowError) as e:
             db.rollback()
             return JSONResponse(
-                content={"status": "error", "message": str(e)}, status_code=400
+                content={"status": "error", "message": str(e) if isinstance(e, (PaperInputError, InvalidArchive)) else "试卷数据无效，请检查题目、分值与留白。"}, status_code=400
             )
-        except Exception as e:
+        except Exception:
             db.rollback()
-            return JSONResponse(content={"status": "error", "message": f"保存试卷失败: {str(e)}"}, status_code=500)
+            return _server_error()
 
     @router.get("/api/papers")
     def list_papers(db: Session = Depends(get_db)):
@@ -149,16 +192,24 @@ def create_paper_router(
                 .outerjoin(PaperQuestion, PaperQuestion.paper_id == Paper.id)
                 .group_by(Paper.id)
                 .order_by(Paper.created_at.desc())
-                .all()
+                .yield_per(10)
             )
             result = []
             for p, q_count in rows:
                 d = p.to_dict()
-                d["question_count"] = int(q_count)
+                try:
+                    archive = read_archive(p.metadata_json)
+                except InvalidArchive:
+                    d.pop("metadata_json", None)
+                    d.update(archived=True, damaged=True, question_count=None)
+                else:
+                    d.update(archived=bool(archive), question_count=len(archive["questions"]) if archive else int(q_count))
+                    if archive:
+                        d.pop("metadata_json", None)
                 result.append(d)
             return {"status": "success", "data": result}
-        except Exception as e:
-            return JSONResponse(content={"status": "error", "message": str(e)}, status_code=500)
+        except Exception:
+            return _server_error()
 
     @router.get("/api/papers/{paper_id}")
     def get_paper_detail(paper_id: int, db: Session = Depends(get_db)):
@@ -168,6 +219,17 @@ def create_paper_router(
             if not paper:
                 return JSONResponse(content={"status": "error", "message": "试卷不存在"}, status_code=404)
 
+            archive = read_archive(paper.metadata_json)
+            result = paper.to_dict()
+            result["archived"] = bool(archive)
+            if archive:
+                result.pop("metadata_json", None)
+                result.update(archive["options"])
+                result.update(questions=archive["questions"], section_order=archive["section_order"],
+                              question_types=archive["question_types"], archive_digest=archive["digest"],
+                              analysis=paper_analysis(archive["questions"]))
+                return {"status": "success", "data": result}
+
             rows = (
                 db.query(PaperQuestion, Question)
                 .join(Question, Question.id == PaperQuestion.question_id)
@@ -176,16 +238,12 @@ def create_paper_router(
                 .all()
             )
 
-            try:
-                stored_meta = json.loads(paper.metadata_json or "{}")
-            except (TypeError, ValueError):
-                stored_meta = {}
+            stored_meta = json.loads(paper.metadata_json or "{}")
             if not isinstance(stored_meta, dict):
                 stored_meta = {}
             stored_overrides = stored_meta.get("question_overrides")
             if not isinstance(stored_overrides, dict):
                 stored_overrides = {}
-            result = paper.to_dict()
             if "solution_space_default" in stored_meta:
                 result["solution_space_default"] = normalize_solution_space_cm(
                     stored_meta["solution_space_default"], default=0 if paper.paper_type == "exam_19" else 7,
@@ -211,11 +269,15 @@ def create_paper_router(
             ]
 
             result["questions"] = questions_list
+            result["analysis"] = paper_analysis(questions_list)
             return {"status": "success", "data": result}
-        except Exception as e:
-            return JSONResponse(content={"status": "error", "message": str(e)}, status_code=500)
+        except InvalidArchive:
+            return JSONResponse(content={"status": "error", "message": "试卷元数据损坏，请从备份恢复。"}, status_code=409)
+        except Exception:
+            return _server_error()
 
     @router.delete("/api/papers/{paper_id}")
+    @serialize_asset_lifecycle
     def delete_paper(paper_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
         """删除指定的历史试卷，并同步扣减关联题目的 usage_count"""
         try:
@@ -244,9 +306,9 @@ def create_paper_router(
             db.commit()
             schedule_database_export(background_tasks, operation="delete_paper")
             return {"status": "success", "message": "试卷记录已成功删除"}
-        except Exception as e:
+        except Exception:
             db.rollback()
-            return JSONResponse(content={"status": "error", "message": str(e)}, status_code=500)
+            return _server_error()
 
     return router
 

@@ -251,7 +251,7 @@
                         </span>
                     </div>
 
-                    <!-- Process-lifetime AI usage (in-memory ledger) -->
+                    <!-- Document usage: process ledger and numeric local history -->
                     <div class="p-4 glass-card rounded-xl space-y-3 shadow-sm" id="aiUsagePanel" aria-live="polite">
                         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             <div>
@@ -274,6 +274,11 @@
                         </div>
                         <p id="aiUsageDetail" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">正在读取累计用量…</p>
                         <p id="aiUsageStages" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed"></p>
+                        <div class="border-t border-slate-200 dark:border-slate-700 pt-2 space-y-1">
+                            <h5 class="text-xs font-bold text-slate-700 dark:text-slate-200">本机文档任务累计用量</h5>
+                            <p id="aiUsageHistory" class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">正在读取历史用量…</p>
+                            <p class="text-[10px] text-slate-400">自启用统计起，含本次启动；跨重启仅保存数字，不含任务标识、模型名称及题文。非计费凭据。</p>
+                        </div>
                     </div>
                 </div>
                 <!-- End of settings-tab-api -->

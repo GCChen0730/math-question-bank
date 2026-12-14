@@ -77,6 +77,8 @@ def test_catalog_caching_preserves_the_complete_legacy_exchange_values(catalog_l
         mirrors = mappings[question.id]
         active = next(mapping for mapping in mirrors if mapping["version_code"] == "A")
         payload = question.to_dict(version_code="A", sub_knowledge=active["sub_knowledge"])
+        # Local edit versions are deliberately not part of the legacy share contract.
+        assert payload.pop('revision') == question.revision
         # Frozen pre-optimization expression: each call creates its own catalog.
         payload["knowledge_points"] = [
             {**row.point.to_dict(), **row.to_dict(), "position": row.position}

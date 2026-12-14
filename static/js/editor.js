@@ -1369,7 +1369,7 @@ window.visualViewport?.addEventListener('scroll', repositionKnowledgePointPicker
         // Helper to check if the current question has been modified from its original loaded state
         function isEditorModified() {
             if (!originalQuestionState) return false;
-            return !editorMatchesBackupSnapshot(originalQuestionState);
+            return Boolean(originalQuestionState.restoredRevision) || !editorMatchesBackupSnapshot(originalQuestionState);
         }
         window.isEditorModified = isEditorModified;
 
@@ -1535,7 +1535,154 @@ window.visualViewport?.addEventListener('scroll', repositionKnowledgePointPicker
         }
 
 
+        // Each open history panel owns its requests and the exact editor session
+        // it can act on. Closing or changing revisions invalidates old buttons too.
+        let editorHistoryView = null;
+
+        function closeEditorHistory() {
+            if (!editorHistoryView) return;
+            editorHistoryView.controller.abort();
+            editorHistoryView = null;
+            document.getElementById('editorHistory').classList.add('hidden');
+            document.getElementById('editorHistoryToggle').setAttribute('aria-expanded', 'false');
+            document.getElementById('editorHistoryList').textContent = '';
+            document.getElementById('editorHistoryMore').onclick = null;
+        }
+
+        function refreshEditorRevisionTools() {
+            const tools = document.getElementById('editorRevisionTools');
+            if (!tools) return;
+            if (editorHistoryView && !EditorState.isCurrent(editorHistoryView.session)) closeEditorHistory();
+            tools.classList.toggle('hidden', !EditorState.questionId);
+            const toggle = document.getElementById('editorHistoryToggle');
+            toggle.textContent = EditorState.revision ? `历史版本 · 当前编辑基于 v${EditorState.revision}` : '历史版本';
+            toggle.disabled = questionDetailLoading || Boolean(saveQuestionInFlight);
+            const warning = EditorState.revisionConflict ? '版本冲突：原题已被修改，本次没有写入。'
+                : EditorState.questionId && !EditorState.revision ? '缺少编辑版本号，不能直接覆盖原题。' : '';
+            const notice = document.getElementById('editorRevisionNotice');
+            notice.classList.toggle('hidden', !warning);
+            notice.textContent = warning ? `${warning}请暂存草稿，再从题库重新打开原题，核对后手动合并。` : '';
+            document.getElementById('editorRevisionDraft').classList.toggle('hidden', !warning);
+        }
+
+        function loadEditorHistoryContent(view, record) {
+            if (view !== editorHistoryView || !EditorState.isCurrent(view.session) || questionDetailLoading
+                    || blockEditorSessionChangeWhileSaving() || !originalQuestionState) return;
+            if (!EditorState.revision || EditorState.revisionConflict) {
+                showToast('请先暂存草稿，重新打开原题再载入历史版本。', 'warning');
+                return;
+            }
+            if (isEditorModified() && !confirm('载入将替换尚未保存的题干、解析、评析和配图。要继续吗？')) return;
+            closeEditorHistory();
+            EditorState.beginTransition();
+            clearContentOcrPreview();
+            clearOcrPreview();
+            // Keep the current PUT identity, classification, associations and saved
+            // baseline, even when this revision differs only in its metadata.
+            originalQuestionState.restoredRevision = record.revision;
+            hydrateEditorQuestionContent(record.question);
+            switchQuestionEditorPanel('content');
+            switchContentTab('manual');
+            window.updateContentPreview();
+            window.updateAnswerPreview();
+            window.updateReviewPreview();
+            refreshEditorFeedback();
+            document.getElementById('editContent').focus();
+            showToast(`已载入 v${record.revision} 的内容，尚未保存。请核对后手动保存。`, 'info');
+        }
+
+        function editorHistoryRow(view, record) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.className = 'min-h-[44px] cursor-pointer py-3 font-semibold';
+            summary.textContent = `v${record.revision} · ${new Date(record.created_at).toLocaleString()} 存档`;
+            details.append(summary);
+            details.addEventListener('toggle', () => {
+                if (!details.open || details.childElementCount > 1) return;
+                const question = record.question;
+                const source = document.createElement('p');
+                source.className = 'text-xs break-words py-2';
+                source.textContent = `存档时来源：${question.source || '未填写'}（载入内容不会改动当前来源）`;
+                details.append(source);
+                for (const [field, label] of [['content', '题干'], ['answer_markdown', '答案解析'], ['review', '教师评析']]) {
+                    const heading = document.createElement('strong');
+                    heading.textContent = label;
+                    const preview = document.createElement('div');
+                    preview.className = 'py-2 overflow-x-auto break-words';
+                    details.append(heading, preview);
+                    if (field === 'answer_markdown') window.renderReadOnlyQuestionAnswer(preview, question);
+                    else renderQuestionPreviewContent(preview, question[field], {imageLayouts: question.image_layouts});
+                    if (!preview.hasChildNodes()) preview.textContent = '无';
+                }
+                const load = document.createElement('button');
+                load.type = 'button';
+                load.className = 'glass-btn min-h-[44px] rounded-xl px-3';
+                load.textContent = `载入 v${record.revision} 内容到编辑器`;
+                load.onclick = () => loadEditorHistoryContent(view, record);
+                details.append(load);
+            });
+            return details;
+        }
+
+        async function fetchEditorHistory(view, before = null) {
+            const current = () => view === editorHistoryView && EditorState.isCurrent(view.session);
+            if (!current() || view.busy) return;
+            view.busy = true;
+            const status = document.getElementById('editorHistoryStatus');
+            const more = document.getElementById('editorHistoryMore');
+            const list = document.getElementById('editorHistoryList');
+            status.textContent = '正在读取历史版本…';
+            more.disabled = true;
+            more.setAttribute('aria-busy', 'true');
+            more.classList.toggle('hidden', !before);
+            try {
+                const suffix = before ? `?before_revision=${before}` : '';
+                const response = await fetch(`/api/questions/${view.session.questionId}/history${suffix}`, {
+                    signal: view.controller.signal
+                });
+                if (!response.ok) throw new Error();
+                const payload = await response.json();
+                if (!current()) return;
+                if (payload.status !== 'success' || !Array.isArray(payload.data)) throw new Error();
+                let cursor = before;
+                const rows = payload.data.map(record => {
+                    if (!Number.isSafeInteger(record.revision) || record.revision <= 0
+                            || (cursor && record.revision >= cursor) || record.question?.id !== view.session.questionId
+                            || typeof record.question.content !== 'string') throw new Error();
+                    cursor = record.revision;
+                    return editorHistoryRow(view, record);
+                });
+                list.append(...rows);
+                status.textContent = list.childElementCount ? `已显示 ${list.childElementCount} 个历史版本，展开可查看内容。` : '暂无历史版本。';
+                more.classList.toggle('hidden', !(rows.length && payload.has_more));
+                more.textContent = '加载更早版本';
+                more.onclick = () => fetchEditorHistory(view, cursor);
+            } catch (_) {
+                if (!current()) return;
+                status.textContent = '历史版本读取失败，当前编辑未改变。';
+                more.textContent = '重试';
+                more.classList.remove('hidden');
+                more.onclick = () => fetchEditorHistory(view, before);
+            } finally {
+                if (current()) {
+                    view.busy = false;
+                    more.disabled = false;
+                    more.setAttribute('aria-busy', 'false');
+                }
+            }
+        }
+
+        function toggleEditorHistory() {
+            if (editorHistoryView) return closeEditorHistory();
+            if (!EditorState.questionId || questionDetailLoading || blockEditorSessionChangeWhileSaving()) return;
+            editorHistoryView = {session: EditorState.snapshot(), controller: new AbortController()};
+            document.getElementById('editorHistory').classList.remove('hidden');
+            document.getElementById('editorHistoryToggle').setAttribute('aria-expanded', 'true');
+            return fetchEditorHistory(editorHistoryView);
+        }
+
         function refreshEditorFeedback() {
+            refreshEditorRevisionTools();
             const status = document.getElementById('editorSaveStatus');
             const hint = document.getElementById('editorValidationHint');
             if (!status || !hint) return;
@@ -1549,7 +1696,9 @@ window.visualViewport?.addEventListener('scroll', repositionKnowledgePointPicker
                 input.setAttribute('aria-invalid', empty && modal.dataset.validationAttempted === 'true' ? 'true' : 'false');
             });
             status.textContent = typeof isQuestionSaveInFlight === 'function' && isQuestionSaveInFlight()
-                ? '正在保存…' : isEditorModified() ? '有未保存的修改' : EditorState.questionId ? '已保存' : '新题目 · 尚未入库';
+                ? '正在保存…' : EditorState.revisionConflict ? '版本冲突 · 本次未写入'
+                : isEditorModified() ? '有未保存的修改' : EditorState.draftId ? '已暂存至草稿箱'
+                : EditorState.questionId ? '已保存' : '新题目 · 尚未入库';
             hint.textContent = missing.length ? `保存前请补充：${missing.join('、')}。带 * 的项目为必填项。` : '必填信息已齐全，可以保存。';
             hint.classList.toggle('is-complete', missing.length === 0);
         }

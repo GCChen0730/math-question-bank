@@ -131,6 +131,18 @@ def register_document_project_routes(app, *, get_service, dispatch_project, rele
                 return await _call(current.detail, identifier)
         return await _respond(action)
 
+    @app.put("/api/document-projects/{project_id}/retention")
+    async def set_project_retention(project_id: str, request: Request):
+        async def action():
+            current = await service()
+            identifier = _project_id(project_id)
+            body = await _body(request, 4096)
+            if set(body) != {"keep", "expected_revision", "expected_retention_version"}:
+                raise DocumentProjectError("工程保留设置及预期版本格式无效。")
+            result = await _call(current.store.set_retention, identifier, **body)
+            return await _call(current.metadata, result)
+        return await _respond(action)
+
     @app.put("/api/document-projects/{project_id}/draft")
     async def save_project_draft(project_id: str, request: Request):
         async def action():

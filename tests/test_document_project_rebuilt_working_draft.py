@@ -38,6 +38,7 @@ def test_rebuilt_source_materializes_a_working_draft_but_keeps_the_immutable_bas
     assert service.store.get_baseline(pid) == baseline
     saved = service.store.get_draft(pid)
     assert saved["revision"] == 1 and saved["metadata"]["has_draft"]
+    assert saved["metadata"]["retention"] == "temporary"
     assert len(saved["payload"]["questions"]) == 19
     assert saved["payload"]["questions"][12]["content"] == "source 13"
     assert all(row["answer_markdown"] for row in saved["payload"]["questions"])
@@ -61,9 +62,9 @@ def test_teacher_edit_winning_the_compare_and_swap_is_never_overwritten(setup, m
     manual = deepcopy(baseline)
     manual["questions"][0]["content"] = "concurrent teacher correction"
 
-    def racing_save(project_id, payload, expected_revision):
+    def racing_save(project_id, payload, expected_revision, **kwargs):
         service.store.save_draft(project_id, manual, expected_revision)
-        return original(project_id, payload, expected_revision)
+        return original(project_id, payload, expected_revision, **kwargs)
 
     monkeypatch.setattr(service, "save_draft", racing_save)
     service.sync("rebuilt-job", task)
