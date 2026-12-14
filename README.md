@@ -106,6 +106,7 @@ flowchart LR
   * **PDF 局部保留与补做**：部分页面识别失败时，先保留已确认完整的独立题目，缺页与跨页碎片留待当前页面按提示补做（复用已成功页面，不跨刷新或重启恢复；若选中页全部失败则直接报错）。
   * **PDF 解析容错（V3.0.3）**：有效正文的辅助图位字段不规范时，保留正文并提示对照原页补图；拆题回包中个别题项无效时，保留有效题卡并明确显示部分成功及未接收数量。明确截断或没有有效题目仍会报错。
   * **批量入库与 Word 核验**：批量导入优先写入合格题，未导入题及原因留在工作区。Word 单批核验格式异常不影响后续独立批次；正文已可靠提取时，个别题型或附加说明出错不会触发整卷重抄（来源 ID 冲突仍停止）。
+  * **调用台账与任务预算（当前源码）**：每份文档/拆卷任务默认最多 300 次计费模型调用（`.env` 的 `MATHBANK_MAX_AI_CALLS_PER_DOCUMENT`，1–10000）；预算用尽后会拒绝新的模型请求并保留已完成结果。设置中的「本次启动累计模型用量」显示调用次数、失败次数、已知输入/输出 Token，以及未返回 Token 的调用数。
   * **网络暂断重连**：断网重连后自动持续查询原任务进度，不会重复上传文件或自动重发模型请求。
 
 ### 2. 教材分类、知识点与题库检索
@@ -420,16 +421,18 @@ python3 -m scripts.tiered_storage status
 │   ├── index.html              # 主控制台前端页面 (SPA)
 │   ├── css/                    # Tailwind, FontAwesome, KaTeX 离线样式
 │   ├── uploads/                # 插图存储目录 (暂未引用图片进入可恢复保留区)
-│   └── js/                     # 级联加载前端 JS 模块
-│       ├── api.js              # API 交互与 Token 拦截
-│       ├── editor.js           # 题库和草稿箱交互、编辑与 KaTeX 预览
+│   └── js/                     # 级联加载前端 JS 模块（顺序见 index.html）
+│       ├── api.js              # API 交互、安全边界与全局状态
+│       ├── editor*.js          # 题库、草稿、编辑器侧栏与来源自动完成
 │       ├── ocr.js              # OCR 公式识别与交互
-│       ├── import.js           # 试题拆解与导入
-│       ├── paper.js            # 组卷排版工作台与实时预览
-│       └── workspace.js        # 工作区导航与首页启动
-├── templates/                  # LaTeX 试卷模板与 exam-zh 宏包库
+│       ├── import*.js          # 拆卷、诊断、任务、解析列表、保存与 TikZ
+│       ├── paper*.js           # 组卷、筛选、流式加载、A4 与导出
+│       ├── document-import-*.js # 导入会话与队列
+│       └── dashboard.js / qa*.js / workspace.js / storage-status.js
+├── templates/                  # LaTeX 试卷模板、exam-zh 宏包与 HTML partials
+│   └── partials/               # 设置、统计等整块页面片段
 ├── tests/                      # Pytest 自动化测试与 artifacts
-├── main.py                     # FastAPI 服务主入口与路由逻辑
+├── main.py                     # FastAPI 装配入口与兼容层
 ├── math_question_bank.db       # 本地 SQLite 主数据库（根目录兼容保留）
 ├── 启动题库系统.bat            # Windows 一键启动脚本
 ├── 启动题库系统.command        # macOS 一键启动脚本

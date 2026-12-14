@@ -107,6 +107,7 @@ flowchart LR
   * **PDF Partial Results**: When some PDF pages fail recognition, independently complete questions are retained while missing pages and cross-page fragments await explicit completion in the current page (reusing successful pages, not persisted across refreshes or restarts; if all selected pages fail, an error is reported directly).
   * **PDF Parsing Tolerance (V3.0.3)**: Usable page text is retained when auxiliary figure fields are malformed, with a prompt to check the original page and add missing figures. If some question entries are invalid, valid cards are retained and the result explicitly reports partial success and the rejected count. Explicitly truncated responses and results with no valid questions still fail.
   * **Batch Import & Word Review**: Batch import saves eligible questions first and keeps the remaining cards with per-question reasons. A malformed Word review batch does not stop later independent batches; verified Word bodies are not regenerated from scratch due to minor metadata errors (source-ID conflicts still stop processing).
+  * **Call Ledger & Task Budget (current source)**: Each document/paper task allows at most 300 billable model calls by default (`MATHBANK_MAX_AI_CALLS_PER_DOCUMENT`, 1–10000). New dispatches are refused once the budget is spent while completed results are kept. The session usage card in Settings reports calls, failed calls, known prompt/completion tokens, and calls whose responses returned no token usage.
   * **Network Reconnection**: Temporary disconnects trigger backoff polling of the original task without re-uploading files or resending model requests.
 
 ### 2. Curriculum Classification, Knowledge Points & Search
@@ -421,16 +422,18 @@ The tree below describes the **source repository** and its runtime data location
 │   ├── index.html              # Main dashboard frontend SPA
 │   ├── css/                    # Offline styles for Tailwind, FontAwesome, KaTeX
 │   ├── uploads/                # Unreferenced images enter recoverable retention
-│   └── js/                     # Cascading frontend JS modules
-│       ├── api.js              # API interaction & Token interceptor
-│       ├── editor.js           # Question bank and draft controls, editing & KaTeX preview
+│   └── js/                     # Cascading frontend JS modules (order in index.html)
+│       ├── api.js              # API interaction, safety boundary & shared state
+│       ├── editor*.js          # Question bank, drafts, editor sidebar & source autocomplete
 │       ├── ocr.js              # Formula OCR recognition & interaction
-│       ├── import.js           # Exam paper parsing & import
-│       ├── paper.js            # Exam paper workbench & live preview
-│       └── workspace.js        # Workspace navigation & dashboard startup
-├── templates/                  # LaTeX templates & exam-zh macro package library
+│       ├── import*.js          # Parsing, diagnostics, tasks, result list, saving & TikZ
+│       ├── paper*.js           # Paper studio, filters, streaming, A4 & export
+│       ├── document-import-*.js # Import sessions & queue
+│       └── dashboard.js / qa*.js / workspace.js / storage-status.js
+├── templates/                  # LaTeX templates, exam-zh macros & HTML partials
+│   └── partials/               # Settings/stats modal fragments
 ├── tests/                      # Pytest automated testing & artifacts
-├── main.py                     # FastAPI service entry point & routing
+├── main.py                     # FastAPI assembly entry & compatibility layer
 ├── math_question_bank.db       # Local SQLite database (retained for backward compatibility)
 ├── 启动题库系统.bat            # Windows one-click start script
 ├── 启动题库系统.command        # macOS one-click start script

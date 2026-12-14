@@ -68,10 +68,17 @@ def _tail(path: Path, lines: int) -> str:
 
 
 def _last_started_test(path: Path) -> str:
-    for line in reversed(_tail(path, 400).splitlines()):
+    lines = _tail(path, 400).splitlines()
+    for line in reversed(lines):
         stripped = line.strip()
         if stripped.startswith("tests/") and "::" in stripped:
             return stripped
+    # Quiet (-q) runs only print progress dots and percentages; show the last
+    # non-empty line so heartbeats still prove the child is making progress.
+    for line in reversed(lines):
+        stripped = line.strip()
+        if stripped:
+            return stripped[:160]
     return ""
 
 

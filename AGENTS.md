@@ -67,6 +67,7 @@
 - **禁止正则后行断言** `(?<!...)` / `(?<=...)`（Safari <16.4 与移动端 WebView 会致命报错），改用捕获组或字符串拆分。
 - 代码使用可选链 `?.` / `??`（隐含 ES2020 下限），不要再引入私有字段、`replaceAll`、`.at()` 等更晚的语法。
 - 缓存击穿由后端 `read_index` 按前端资源修改时间自动追加 `?v=时间戳`，开发者不手改 HTML 版本号。
+- `static/index.html` 只保留骨架与脚本标签；整块弹窗/工作区放 `templates/partials/<name>.html`，用 `<!-- INCLUDE:<name> -->` 占位，由 `mathbank/static_pages_api.read_index` 展开。新增片段必须同步 `tests/frontend_sources.read_index_source()` 的清单；partial 内不写 `<script>`，脚本顺序仍由 index 决定。
 - Tailwind 自定义色含逗号时必须写 `rgba(var(--brand-xxx-rgb), <alpha-value>)`，**禁止** `rgb(var(--x-rgb) / <alpha-value>)`。
 - **状态单一来源**：`EditorState`（当前题/草稿/模式）、`TikzState`（`contentAssets`/`answerAssets`）、`FigureLayoutState`（含 `imageLayouts`）、`KnowledgePointState` 均定义在 `api.js`，草稿、Dirty 比较、保存快照与过期请求保护都读写它们。禁止引入平行全局变量（尤其 `lastOcrOriginalImagePath`、`contentLastCompiledTikzPath` 这类历史遗留）。
 

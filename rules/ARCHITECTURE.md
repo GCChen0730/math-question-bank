@@ -38,17 +38,23 @@
 
 | 脚本 | 职责 |
 |---|---|
-| `api.js` | 安全/状态/设置/超时 |
-| `editor.js` | 题库与草稿 |
+| `api.js` | 安全边界、全局状态、设置、超时与共享工具 |
+| `editor.js` + `editor-02-drafts.js` + `editor-03-sidebar.js` + `editor-sidebar-autocomplete.js` | 题库、草稿、编辑器侧栏与来源自动完成 |
 | `ocr.js` | 单题识图与截图 |
-| `import.js` + `document-import-session.js` + `document-import-queue.js` | 导入拆卷与队列 |
-| `paper.js` | 组卷与试卷记录 |
+| `import.js` + `import-02-diagnostics.js` … `import-07-tikz.js` + `document-import-session.js` + `document-import-queue.js` | 导入拆卷、诊断、任务、解析列表、保存与 TikZ |
+| `paper-utils.js` + `paper.js` + `paper-02-filter.js` … `paper-05-export.js` | 组卷、筛选、流式加载、A4 与导出 |
 | `dashboard.js` | 首页与统计 |
 | `qa.js` + `qa-data.js` | QA 工作区（数据先于逻辑加载） |
 | `storage-status.js` | 存储状态 |
 | `workspace.js` | 导航与工作区（最后加载） |
 
-新增能力挂到既有脚本，不要新建平行入口。状态单一来源约定见 AGENTS.md §1.4。
+加载顺序以 `static/index.html` 的 `<script>` 标签为准；数字前缀只表示同一域内的先后（`editor-sidebar-autocomplete.js` 插在 `editor.js` 之后）。新增能力挂到对应域脚本，不要新建平行入口。状态单一来源约定见 AGENTS.md §1.4。
+
+### 4.1 HTML partial 展开
+
+- `static/index.html` 只保留页面骨架、脚本标签与 `<!-- INCLUDE:<name> -->` 占位；整块弹窗（如设置、统计）放在 `templates/partials/<name>.html`。
+- `mathbank/static_pages_api.read_index` 在响应时展开占位；`tests/frontend_sources.read_index_source()` 用同一规则展开供源码断言。两处清单必须同步，新增片段要同时登记。
+- partial 只放被动标记，不放 `<script>`；脚本顺序仍由 `index.html` 决定。发布包按目录复制 `templates/`，新增片段无需改打包白名单。
 
 ## 5. 组件化与兼容层
 
