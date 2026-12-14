@@ -630,6 +630,8 @@ html.init-ws-paper #appNavPaper {
 
 /* Theme Classes definitions */
 .theme-obsidian {
+    --palette-canvas: #e9edf1;
+    --palette-night: #191d24;
     --brand-50-rgb: 248, 250, 252;
     --brand-100-rgb: 241, 245, 249;
     --brand-200-rgb: 226, 232, 240;
@@ -642,6 +644,8 @@ html.init-ws-paper #appNavPaper {
 }
 
 .theme-violet {
+    --palette-canvas: #efecf7;
+    --palette-night: #211d2b;
     --brand-50-rgb: 245, 243, 255;
     --brand-100-rgb: 237, 233, 254;
     --brand-200-rgb: 221, 214, 254;
@@ -654,6 +658,8 @@ html.init-ws-paper #appNavPaper {
 }
 
 .theme-emerald {
+    --palette-canvas: #e6f1ec;
+    --palette-night: #182520;
     --brand-50-rgb: 236, 253, 245;
     --brand-100-rgb: 209, 250, 229;
     --brand-200-rgb: 167, 243, 208;
@@ -666,6 +672,8 @@ html.init-ws-paper #appNavPaper {
 }
 
 .theme-ocean {
+    --palette-canvas: #e7f0f6;
+    --palette-night: #172128;
     --brand-50-rgb: 240, 249, 255;
     --brand-100-rgb: 224, 242, 254;
     --brand-200-rgb: 186, 230, 253;
@@ -678,6 +686,8 @@ html.init-ws-paper #appNavPaper {
 }
 
 .theme-amber {
+    --palette-canvas: #f6efe2;
+    --palette-night: #282117;
     --brand-50-rgb: 255, 251, 235;
     --brand-100-rgb: 254, 243, 199;
     --brand-200-rgb: 253, 230, 138;
@@ -690,15 +700,17 @@ html.init-ws-paper #appNavPaper {
 }
 
 .theme-crimson {
-    --brand-50-rgb: 255, 241, 242;
-    --brand-100-rgb: 255, 228, 230;
-    --brand-200-rgb: 254, 205, 211;
-    --brand-500-rgb: 244, 63, 94;
-    --brand-600-rgb: 225, 29, 72;
-    --brand-700-rgb: 190, 18, 60;
-    --brand-900-rgb: 136, 19, 55;
-    --brand-rgb: 225, 29, 72;
-    --apple-shadow-glow: 0 0 20px rgba(225, 29, 72, 0.15);
+    --palette-canvas: #eeece7;
+    --palette-night: #22221f;
+    --brand-50-rgb: 253, 244, 240;
+    --brand-100-rgb: 248, 226, 219;
+    --brand-200-rgb: 237, 195, 183;
+    --brand-500-rgb: 184, 71, 58;
+    --brand-600-rgb: 172, 59, 48;
+    --brand-700-rgb: 172, 59, 48;
+    --brand-900-rgb: 97, 38, 31;
+    --brand-rgb: 172, 59, 48;
+    --night-accent: #ffa38f;
 }
 
 /* Elegant Dark Mode Definition */
@@ -716,15 +728,10 @@ html.init-ws-paper #appNavPaper {
     --text-secondary: #94A3B8;
     --text-tertiary: #94A3B8;
 
-    /* Night Mode - Desaturated Neutral slate-based colors (No bright theme colors in dark mode) */
-    --brand-50-rgb: 30, 41, 59;     /* slate-800 */
-    --brand-100-rgb: 51, 65, 85;    /* slate-700 */
-    --brand-200-rgb: 71, 85, 105;   /* slate-600 */
-    --brand-500-rgb: 148, 163, 184; /* slate-400 */
-    --brand-600-rgb: 100, 116, 139; /* slate-500 */
-    --brand-700-rgb: 71, 85, 105;   /* slate-600 */
-    --brand-900-rgb: 30, 41, 59;     /* slate-800 */
-    --brand-rgb: 100, 116, 139;     /* slate-500 */
+    /* Dark surfaces stay neutral; the chosen palette still owns accent hues. */
+    --brand-50-rgb: 39, 39, 37;
+    --brand-100-rgb: 52, 52, 49;
+    --brand-200-rgb: 79, 79, 75;
     --apple-shadow-glow: 0 0 20px rgba(255, 255, 255, 0.02);
 }
 
@@ -828,8 +835,8 @@ html.init-ws-paper #appNavPaper {
 /* 5. Custom Background Badges, Texts, and Header Sections Dark Mode Overrides */
 .dark .bg-brand-50,
 .dark .bg-brand-50\/20 {
-    background-color: rgba(var(--brand-rgb), 0.15) !important;
-    color: rgb(var(--brand-500-rgb)) !important;
+    background-color: var(--accent-soft) !important;
+    color: var(--action-ink) !important;
     border-color: rgba(var(--brand-rgb), 0.2) !important;
 }
 
@@ -4104,7 +4111,7 @@ body.question-editor-open {
 }
 
 .paper-panel-toggle:hover {
-    border-color: rgba(var(--brand-300-rgb), 0.85);
+    border-color: var(--action-ink);
     background: rgba(var(--brand-50-rgb), 0.82);
     color: rgb(var(--brand-700-rgb));
 }
@@ -4437,7 +4444,7 @@ body.question-editor-open {
 }
 
 .records-secondary-action:hover {
-    border-color: rgba(var(--brand-300-rgb), 0.9);
+    border-color: var(--action-ink);
     color: rgb(var(--brand-700-rgb));
 }
 
@@ -4555,7 +4562,7 @@ body.question-editor-open {
 
 .saved-paper-card:hover {
     transform: translateY(-1px);
-    border-color: rgba(var(--brand-300-rgb), 0.85);
+    border-color: var(--action-ink);
     box-shadow: 0 9px 24px rgba(15, 23, 42, 0.075);
 }
 
@@ -5370,9 +5377,11 @@ button[aria-disabled="true"]:hover,
 .dashboard-stat-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    border-top: 3px solid var(--text-primary);
-    border-bottom: 1px solid var(--text-primary);
-    margin-bottom: clamp(1.5rem, 2.8vw, 2.65rem);
+    border-top: 3px solid var(--action-ink);
+    border-bottom: 1px solid var(--workspace-border);
+    background: var(--workspace-surface);
+    padding-inline: clamp(12px, 1.8vw, 24px);
+    margin-bottom: clamp(1.25rem, 2.2vw, 2rem);
 }
 .dashboard-stat-card {
     min-width: 0;
@@ -5612,7 +5621,7 @@ button[aria-disabled="true"]:hover,
     #appContentShell > header #workspaceDropdownContainer { display: none; }
     #appContentShell > header #appLogoMark { display: flex !important; }
     #appContentShell > header { justify-content: space-between; }
-    #appContentShell > header #themeDropdownContainer { display: none; }
+    #appContentShell > header #themeDropdownContainer { display: block; }
     .question-editor-modal-body.bank-editor-content { padding: 12px !important; }
     #editorSection[data-panel="classification"] .question-editor-modal-surface { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
     .question-editor-modal-body :is(input, select, textarea) { font-size: 16px !important; }
@@ -5671,7 +5680,7 @@ button[aria-disabled="true"]:hover,
     #headerMoreActions { display: none !important; }
 }
 .dark .dashboard-task-resume,
-.dark .dashboard-link-action { color: var(--text-primary); }
+.dark .dashboard-link-action { color: var(--action-ink); }
 .dark .dashboard-stat-card-primary .dashboard-stat-label { color: var(--text-primary); }
 
 /* Content-first workspaces share one compact command bar and generous reading panes. */
@@ -6202,7 +6211,7 @@ button[aria-disabled="true"]:hover,
 /* Type Specimen · shared work surfaces and interactive controls.
    Historical glass-* class names are also used by generated markup. */
 :root, body {
-    --workspace-canvas: #eeece7;
+    --workspace-canvas: var(--palette-canvas, #eeece7);
     --workspace-surface: #fbfaf7;
     --workspace-surface-muted: #f5f3ed;
     --workspace-border: #c4c0b7;
@@ -6217,6 +6226,7 @@ button[aria-disabled="true"]:hover,
     --text-tertiary: #65615a;
     --review-ink: #ac3b30;
     --action-ink: rgb(var(--brand-700-rgb));
+    --accent-soft: rgba(var(--brand-500-rgb), .09);
     --action-fill: rgb(var(--brand-700-rgb));
     --action-on-fill: white;
     --apple-bg: var(--workspace-canvas);
@@ -6225,21 +6235,9 @@ button[aria-disabled="true"]:hover,
     --apple-glass-bg-hover: var(--rail-surface);
     --apple-glass-border: var(--workspace-border);
 }
-.theme-crimson {
-    --brand-50-rgb: 253, 244, 240;
-    --brand-100-rgb: 248, 226, 219;
-    --brand-200-rgb: 237, 195, 183;
-    --brand-500-rgb: 184, 71, 58;
-    --brand-600-rgb: 172, 59, 48;
-    --brand-700-rgb: 159, 49, 39;
-    --brand-900-rgb: 97, 38, 31;
-    --brand-rgb: 172, 59, 48;
-    --action-ink: #ac3b30;
-    --action-fill: #ac3b30;
-}
 html.dark, html.dark body {
     color-scheme: dark;
-    --workspace-canvas: #22221f;
+    --workspace-canvas: var(--palette-night, #22221f);
     --workspace-surface: #2b2b27;
     --workspace-surface-muted: #252521;
     --workspace-border: #57554e;
@@ -6251,6 +6249,7 @@ html.dark, html.dark body {
     --text-tertiary: #b9b5aa;
     --review-ink: #ffa38f;
     --action-ink: var(--night-accent, #ffa38f);
+    --accent-soft: rgba(var(--brand-500-rgb), .16);
     --action-fill: var(--night-accent, #ffa38f);
     --action-on-fill: #1d1d1a;
 }
@@ -6284,8 +6283,8 @@ body :is(button, a, input, select, textarea, summary, [tabindex="0"]):focus-visi
 .app-nav-item:hover, .dark .app-nav-item:hover { background: var(--surface-hover); color: var(--text-primary); }
 .app-nav-danger:hover, .app-nav-danger:hover > i { color: var(--review-ink); }
 .app-nav-item[aria-current="page"], .dark .app-nav-item[aria-current="page"] {
-    color: var(--workspace-surface);
-    background: var(--text-primary);
+    color: var(--action-on-fill);
+    background: var(--action-fill);
     border-color: transparent;
     box-shadow: none;
 }
@@ -6302,9 +6301,38 @@ body :is(button, a, input, select, textarea, summary, [tabindex="0"]):focus-visi
     border-radius: var(--control-radius);
     background: transparent;
 }
-#themeDropdownBtn { color: var(--text-primary); }
-#themeDropdownBtn:hover { background: var(--surface-hover); }
-#themeDropdownMenu { left: auto; right: 0; }
+#workspaceHeading { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; color: var(--text-primary); }
+#workspaceHeading::before { content: ''; width: 4px; height: 16px; background: var(--action-fill); border-radius: 4px; }
+#headerUtilityActions > .relative { padding: 0; border: 0; }
+#themeDropdownBtn, #darkModeBtn { color: var(--text-primary); min-height: 44px; min-width: 44px; }
+#themeDropdownBtn { font-size: 13px; gap: 4px; }
+#currentThemeDot { display: inline-block; width: 15px; height: 15px; border-radius: 50%; background: var(--action-fill); }
+#themeDropdownBtn:hover, #themeDropdownBtn[aria-expanded=true], #darkModeBtn:hover { background: var(--accent-soft); color: var(--action-ink); }
+#themeDropdownMenu { left: auto; right: 0; width: 166px; padding: 6px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow-y: auto; }
+#themeDropdownMenu[hidden] { display: none !important; }
+#themeDropdownMenu button { min-height: 44px; border-radius: 7px; font-size: 14px; padding: 8px 12px; }
+#themeDropdownMenu button > span:first-child { width: 14px; height: 14px; }
+#themeDropdownMenu button[aria-pressed=true] { color: var(--action-ink) !important; background: var(--accent-soft) !important; font-weight: 700; }
+#themeDropdownMenu button i { margin-left: auto; color: inherit; font-size: 12px; }
+@media (min-width: 769px) {
+    .app-navigation { overflow-y: auto; scrollbar-width: thin; }
+    .app-nav-utilities { border-top: 1px solid var(--workspace-border); padding-top: 8px; }
+    .app-nav-item { min-height: 44px; }
+    .app-nav-item > i { font-size: 15px; }
+    .app-nav-section-label, .app-nav-brand-copy small { font-size: 12px; }
+    #themeDropdownBtn > #currentThemeName { display: inline; }
+}
+@media (max-width: 768px) {
+    #workspaceHeading::before { display: none; }
+    #workspaceHeading { font-size: 14px; white-space: nowrap; }
+    #appContentShell > header #headerUtilityActions { gap: 2px; }
+    #headerUtilityActions > *, #headerUtilityActions #darkModeBtn { margin-left: 0 !important; }
+    #headerUtilityActions #settingsOpenBtn { border: 0; min-width: 44px; min-height: 44px; background: transparent; }
+    #themeDropdownMenu { position: fixed; top: 48px; right: 8px; margin: 0; max-height: calc(100vh - 120px); max-height: calc(100dvh - 120px); }
+    .app-nav-primary { gap: 2px; }
+    .app-nav-primary .app-nav-item { padding-inline: 0; font-size: 11px; }
+}
+@media (max-width: 355px) { #workspaceHeading { display: none; } }
 
 body :is(.glass-panel, .glass-card, .glass-sidebar, .glass-modal, .glass-dropdown) {
     background: var(--workspace-surface) !important;
@@ -6409,8 +6437,8 @@ body .import-workspace-steps li[aria-current="step"], body .question-editor-step
 }
 body .import-workspace-steps li[aria-current="step"] > span, body .question-editor-step.active > span,
 body .qa-categories button[aria-pressed="true"] {
-    color: var(--workspace-surface);
-    background: var(--text-primary);
+    color: var(--action-on-fill);
+    background: var(--action-fill);
 }
 body .question-card.bank-question-card {
     background: var(--workspace-surface) !important;
@@ -6444,6 +6472,78 @@ html.dark .glass-tab-item.active {
 .dark .ui-state-title, .dark .ui-state > strong { color: var(--text-primary); }
 #appContentShell > header.glass-panel { background: var(--rail-surface) !important; }
 .dark body { background-image: none !important; }
+
+/* Screen-only accents. Never style the printed sheet or math glyphs here. */
+@media screen {
+    .dark :is(.text-brand-500, .text-brand-600, .text-brand-700):not(.a4-paper-sheet *) { color: var(--action-ink); }
+    .dashboard-heading h1 { font-size: clamp(24px, 2.5vw, 36px); }
+    .dashboard-stat-grid { border-radius: 0 0 12px 12px; }
+    .dashboard-stat-card strong { font-size: clamp(32px, 3.8vw, 54px); }
+    .dashboard-stat-label { color: var(--text-secondary); }
+    .dashboard-main-grid { gap: clamp(16px, 2vw, 28px); }
+    .dashboard-task-panel, .dashboard-quick-panel, .dashboard-activity-panel {
+        padding: clamp(16px, 1.7vw, 24px); border-radius: var(--workspace-radius);
+        border: 1px solid var(--workspace-border); background: var(--workspace-surface);
+    }
+    .dashboard-side-column { gap: 16px; }
+    .dashboard-panel-heading h2 { font-size: 19px; }
+    .dashboard-task-list, .dashboard-quick-actions, .dashboard-activity-list { border-color: var(--workspace-border); }
+    .dashboard-task-list > :last-child, .dashboard-quick-actions button:last-child, .dashboard-activity-list > :last-child { border-bottom: none; }
+    .dashboard-quick-actions button { padding: 12px 8px; justify-content: flex-start; gap: 12px; }
+    .dashboard-quick-actions i { order: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--accent-soft); }
+    .dashboard-quick-actions button::after { content: '›'; margin-left: auto; font-size: 20px; color: var(--text-tertiary); }
+    .dashboard-quick-actions button:hover, .dashboard-task-resume:hover { background: var(--accent-soft); color: var(--action-ink); }
+    .dashboard-activity-item strong { line-height: 1.5; }
+    .dashboard-activity-icon { align-self: flex-start; padding-top: 3px; }
+    .dashboard-task-panel .ui-state-empty { padding-inline: 10px; }
+    .dashboard-shell .ui-state-empty .ui-state-action, #paperQuestionStream .paper-cart-action:not(.is-selected),
+    .saved-paper-card .saved-paper-load-action, #paperCanvasSection button[onclick="savePaperToDb()"] {
+        background: var(--action-fill); border-color: var(--action-fill); color: var(--action-on-fill);
+    }
+    .app-content-shell :is(.workspace-command-bar, .paper-panel-heading, .bank-list-toolbar, .bank-preview-toolbar) { border-color: var(--workspace-border); }
+    .bank-management-header .glass-tab-item.active, .dark .bank-management-header .glass-tab-item.active,
+    .workspace-command-bar button[aria-expanded=true], .saved-paper-card .saved-paper-type-badge {
+        color: var(--action-ink) !important; background: var(--accent-soft) !important; border-color: transparent !important;
+    }
+    .bank-list-toolbar strong, .paper-panel-heading strong { font-size: 14px; font-weight: 650; }
+    .bank-document-body :is(#paperContent, #paperAnalysisContent, #paperReviewContent) { line-height: 1.75; }
+    .bank-question-card .bank-question-meta { border-color: var(--workspace-border); color: var(--text-secondary); }
+    .bank-question-card .bank-question-meta > span { color: var(--text-secondary); }
+    .bank-question-card.active .bank-question-type { background: var(--accent-soft); color: var(--action-ink); }
+    body .import-workspace-steps li[aria-current="step"], body .question-editor-step.active { border-color: var(--action-ink); color: var(--action-ink); background: var(--accent-soft); }
+    #importInputPane #texDropzone { border-color: var(--control-edge); background: var(--workspace-surface-muted); }
+    #importInputPane #texDropzone:hover { border-color: var(--action-ink); background: var(--accent-soft); }
+    .records-paper-grid { gap: 16px; }
+    .saved-paper-card .saved-paper-card-heading { flex-wrap: wrap; gap: 10px; }
+    .saved-paper-card .saved-paper-card-heading h4 { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 17px; line-height: 1.45; }
+    .saved-paper-card .saved-paper-type-badge { font-weight: 600; font-size: 12px; padding: 4px 9px; border-radius: 6px; }
+    .saved-paper-card .saved-paper-card-actions { flex-wrap: wrap; border-color: var(--workspace-border); }
+    .saved-paper-card .saved-paper-card-actions button { font-size: 13px; font-weight: 600; }
+    .saved-paper-card .saved-paper-card-note { font-style: normal; }
+    .saved-paper-card .saved-paper-card-meta { font-variant-numeric: tabular-nums; font-size: 13px; }
+    body .saved-paper-card:hover, body .qa-question[open] { border-color: var(--action-ink); }
+    .qa-question[open] summary, .qa-question summary::marker { color: var(--action-ink); }
+    .qa-question .qa-answer { font-size: 15px; line-height: 1.8; }
+    @media (min-width: 961px) {
+        #bankWorkspaceSection.bank-browser, #paperWorkspaceSection.paper-studio, .records-workspace, .import-workspace-section { padding: 14px 16px; }
+        .paper-studio-frame { gap: 10px; }
+        #questionListContainer.bank-question-list { padding: 10px !important; }
+        .bank-preview-content .bank-document-body { padding: 20px 22px !important; }
+    }
+    @media (max-width: 768px) {
+        .dashboard-heading h1 { font-size: 22px; }
+        .dashboard-stat-card strong { font-size: clamp(26px, 7.4vw, 36px); }
+        .dashboard-stat-card small { overflow-wrap: anywhere; }
+        .dashboard-main-grid { gap: 14px; }
+        .dashboard-panel-heading { gap: 6px; flex-wrap: wrap; }
+        .dashboard-panel-heading h2 { font-size: 17px; }
+        .dashboard-panel-heading > div { flex: 1 1 140px; }
+        .dashboard-task-panel, .dashboard-quick-panel, .dashboard-activity-panel { padding: 14px; }
+        .dashboard-heading p, .dashboard-panel-heading p { font-size: 13px; }
+        .dashboard-header #teacherSetupOpen { width: 100%; }
+        .saved-paper-card .saved-paper-card-actions button { padding-inline: 8px; }
+    }
+}
 
 /* Settings: persistent navigation and actions, one scroll surface for the form. */
 #settingsModal .settings-sheet {

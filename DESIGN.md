@@ -17,13 +17,13 @@ colors:
   dark-review: "#ffa38f"
 typography:
   display:
-    fontSize: "clamp(1.65rem, 3.1vw, 2.85rem)"
+    fontSize: "clamp(24px, 2.5vw, 36px)"
     fontWeight: 700
     lineHeight: 1.25
     letterSpacing: "-0.035em"
   stat-value:
     fontFamily: "Inter, 'Segoe UI', sans-serif"
-    fontSize: "clamp(2.7rem, 4.7vw, 4.25rem)"
+    fontSize: "clamp(32px, 3.8vw, 54px)"
     fontWeight: 650
     lineHeight: 1.08
     letterSpacing: "-0.04em"
@@ -60,12 +60,12 @@ components:
     textColor: "{colors.text-primary}"
     rounded: "{rounded.control}"
   current-nav:
-    backgroundColor: "{colors.text-primary}"
-    textColor: "{colors.workspace-surface}"
+    backgroundColor: "{colors.action-fill}"
+    textColor: "{colors.action-on-fill}"
     rounded: "{rounded.control}"
   category-chip:
-    backgroundColor: "{colors.text-primary}"
-    textColor: "{colors.workspace-surface}"
+    backgroundColor: "{colors.action-fill}"
+    textColor: "{colors.action-on-fill}"
     rounded: "{rounded.workspace-card}"
     padding: "8px 14px"
   question-card:
@@ -95,7 +95,7 @@ components:
 
 浅色界面采用暖灰画布、象牙白面板和炭黑文字。深色界面使用炭灰画布与暖白字。数据状态与操作分别配色，「易错题」读数固定为朱红，深色下切换为浅珊瑚色。
 
-朱砂红是首次打开的操作色。曜石黑、罗兰紫、深海蓝、翡翠绿、琥珀橙同样可选。操作色用于主按钮、文字链接、输入光标和键盘焦点。深色模式为每种操作色提供浅色版本，实心按钮随之改用深色文字。
+朱砂红是首次打开的操作色。曜石黑、罗兰紫、深海蓝、翡翠绿、琥珀橙同样可选。工作区画布随配色轻微染色，正文面板保持中性；导航选中项、统计区顶线、主按钮、文字链接、输入光标和键盘焦点使用操作色。深色模式为每种操作色提供浅色版本，实心按钮随之改用深色文字。
 
 ## Typography
 
@@ -105,7 +105,7 @@ components:
 
 ## Layout
 
-48px 顶栏和桌面侧栏围出工作区。首页内容最大宽度为 1200px。四项统计横向排列，上方用 3px 实线，下方用 1px 实线。试卷与动态列表以深色细线起头，后续记录之间使用浅色细线。
+48px 顶栏和桌面侧栏围出工作区。首页内容最大宽度为 1200px。四项统计在同一面板横向排列，上方用 3px 主题色实线，下方用 1px 分隔线。试卷、快捷操作与动态分别使用中性面板，记录之间使用浅色细线。
 
 宽度降至 1100px 时收紧页边距和数字字号。768px 及以下，四项统计换成两行两列，内容转成单列，导航移至屏幕底部。桌面题库保留可调的列表与详情双栏。
 

@@ -3434,7 +3434,9 @@
 
         // Global Theme Color and Dark Mode Management
         window.changeTheme = function(themeName, save = true) {
-            const themes = ['theme-obsidian', 'theme-violet', 'theme-emerald', 'theme-ocean', 'theme-amber', 'theme-crimson'];
+            const palettes = window.mathBankPalettes;
+            if (!palettes.includes(themeName)) themeName = 'crimson';
+            const themes = palettes.map(name => `theme-${name}`);
             
             // Remove all themes from document root and body
             themes.forEach(t => {
@@ -3448,31 +3450,19 @@
             document.body.classList.add(newThemeClass);
 
             // Update dropdown UI (Dot, Text, Checkmarks)
-            const dot = document.getElementById('currentThemeDot');
             const nameSpan = document.getElementById('currentThemeName');
-            if (dot && nameSpan) {
-                const colorMap = {
-                    'obsidian': '#0f172a',
-                    'violet': '#8b5cf6',
-                    'ocean': '#0ea5e9',
-                    'emerald': '#10b981',
-                    'amber': '#f59e0b',
-                    'crimson': '#ac3b30'
-                };
-                dot.style.backgroundColor = colorMap[themeName] || '#0f172a';
-                nameSpan.textContent = getThemeChineseName(themeName);
-            }
-            
+            if (nameSpan) nameSpan.textContent = getThemeChineseName(themeName);
+
             // Update check marks
-            const themesOnly = ['obsidian', 'violet', 'ocean', 'emerald', 'amber', 'crimson'];
-            themesOnly.forEach(t => {
+            palettes.forEach(t => {
                 const check = document.getElementById(`check-${t}`);
                 check?.classList.toggle('hidden', t !== themeName);
                 check?.closest('button')?.setAttribute('aria-pressed', String(t === themeName));
             });
             
             if (save) {
-                localStorage.setItem('theme-color', themeName);
+                try { localStorage.setItem('theme-color', themeName); }
+                catch (_) { window.showToast?.('已切换配色，本次浏览器无法保存偏好。', 'info'); return; }
                 if (typeof showToast === 'function') {
                     showToast(`已切换至 ${getThemeChineseName(themeName)} 配色`);
                 }
@@ -3487,8 +3477,9 @@
             const isDark = document.documentElement.classList.toggle('dark');
             document.body.classList.toggle('dark', isDark);
             
-            localStorage.setItem('dark-mode', isDark);
             updateDarkModeIcon(isDark);
+            try { localStorage.setItem('dark-mode', String(isDark)); }
+            catch (_) { window.showToast?.('已切换明暗模式，本次浏览器无法保存偏好。', 'info'); return; }
             
             if (typeof showToast === 'function') {
                 showToast(isDark ? '已开启优雅夜间模式 🌙' : '已返回亮色模式 ☀️');
@@ -3513,27 +3504,18 @@
                 btn.innerHTML = isDark 
                     ? '<i class="fa-solid fa-sun text-xs text-amber-500"></i>' 
                     : '<i class="fa-solid fa-moon text-xs"></i>';
-                btn.title = isDark ? '切换亮色模式' : '切换夜间模式';
+                const label = isDark ? '切换亮色模式' : '切换夜间模式';
+                btn.setAttribute('aria-label', label);
+                btn.title = label;
             }
         }
 
         function initTheme() {
-            const savedTheme = localStorage.getItem('theme-color') || 'crimson';
-            const savedDarkMode = localStorage.getItem('dark-mode') === 'true';
-            
-            // Apply saved theme color without triggering toast
-            window.changeTheme(savedTheme, false);
-            
-            // Apply saved dark mode status
-            if (savedDarkMode) {
-                document.documentElement.classList.add('dark');
-                document.body.classList.add('dark');
-                updateDarkModeIcon(true);
-            } else {
-                document.documentElement.classList.remove('dark');
-                document.body.classList.remove('dark');
-                updateDarkModeIcon(false);
-            }
+            // The head already chose the first paint. Reuse it even with storage disabled.
+            const root = document.documentElement.classList;
+            window.changeTheme(window.mathBankPalettes.find(name => root.contains(`theme-${name}`)), false);
+            document.body.classList.toggle('dark', root.contains('dark'));
+            updateDarkModeIcon(root.contains('dark'));
         }
 
         document.addEventListener('DOMContentLoaded', () => {

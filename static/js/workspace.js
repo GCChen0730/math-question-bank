@@ -53,6 +53,8 @@
                 button.removeAttribute('aria-current');
             }
         });
+        const heading = document.getElementById('workspaceHeading');
+        if (heading) heading.textContent = document.querySelector('[data-app-nav-target][aria-current="page"] span')?.textContent || workspaceName;
         const title = document.getElementById('currentWorkspaceName');
         if (title) title.textContent = workspaceName;
 

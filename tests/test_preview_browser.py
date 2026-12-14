@@ -415,6 +415,28 @@ def test_theme_disclosure_skips_hidden_choices_and_returns_focus(browser):
     assert browser.evaluate("themeDropdownMenu.hidden && document.activeElement === themeDropdownBtn")
 
 
+@pytest.mark.parametrize('width', [375, 1440])
+def test_palette_changes_visible_canvas_and_active_navigation(browser, width):
+    browser.command('set', 'viewport', str(width), '900')
+    browser.command('click', '#appNavDashboard')
+    before = browser.evaluate("[localStorage.getItem('theme-color'), document.documentElement.classList.contains('dark')]")
+    try:
+        for dark in (False, True):
+            browser.evaluate(f"if (document.documentElement.classList.contains('dark') !== {str(dark).lower()}) toggleDarkMode(); true")
+            canvas, navigation = set(), set()
+            for name in ('obsidian', 'violet', 'emerald', 'ocean', 'amber', 'crimson'):
+                browser.command('click', '#themeDropdownBtn')
+                browser.command('click', f'#themeDropdownMenu button:has(#check-{name})')
+                browser.command('wait', '--fn', "themeDropdownMenu.hidden && getComputedStyle(appNavDashboard).backgroundColor === getComputedStyle(currentThemeDot).backgroundColor")
+                colors = browser.evaluate("[getComputedStyle(dashboardWorkspaceSection).backgroundColor, getComputedStyle(appNavDashboard).backgroundColor, localStorage.getItem('theme-color')]")
+                assert colors[2] == name
+                canvas.add(colors[0]); navigation.add(colors[1])
+            assert len(canvas) == len(navigation) == 6
+    finally:
+        browser.evaluate(f"changeTheme({json.dumps(before[0] or 'crimson')}); if(document.documentElement.classList.contains('dark') !== {json.dumps(before[1])}) toggleDarkMode(); true")
+        browser.command('set', 'viewport', '1600', '1100')
+
+
 def test_paper_keyboard_reorder_keeps_focus_and_mobile_tabs_follow_arrows(browser):
     browser.command("set", "viewport", "1440", "900")
     browser.command("click", "#appNavPaper")

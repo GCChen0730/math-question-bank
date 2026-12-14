@@ -61,7 +61,7 @@
                 <div class="ui-state ui-state-empty">
                     <span class="ui-state-icon" aria-hidden="true"><i class="fa-solid fa-clipboard-list"></i></span>
                     <strong class="ui-state-title">还没有保存的试卷</strong>
-                    <span class="ui-state-description">可以从右侧快速开始导入试卷、录入题目或创建试卷草稿。</span>
+                    <span class="ui-state-description">导入一份试卷，或从题库选题组卷。保存后可以在这里继续。</span>
                     <button type="button" class="ui-state-action dashboard-state-action" onclick="selectWorkspace('import', '导入中心')">
                         <i class="fa-solid fa-plus" aria-hidden="true"></i><span>导入试卷</span>
                     </button>
@@ -82,7 +82,7 @@
                             <strong>${title}</strong>
                             <span>已保存 ${count} 题 · ${date}</span>
                         </div>
-                        ${canResume ? `<button type="button" class="dashboard-task-resume" onclick="resumeSavedPaper(${paperId})">继续编辑</button>` : ''}
+                        ${canResume ? `<button type="button" class="dashboard-task-resume" onclick="resumeSavedPaper(${paperId})">${paper.archived ? '查看归档' : '继续编辑'}</button>` : ''}
                     </div>
                 </article>`;
         }).join('');
@@ -173,7 +173,7 @@
             setText('dashboardReviewCount', formatCount(stats.easy_error_count));
             setText('dashboardReviewMeta', '按题目属性统计');
             setText('dashboardPaperCount', formatCount(papers.length));
-            setText('dashboardPaperMeta', papers.length ? '可从试卷记录继续编辑' : '还没有保存的试卷');
+            setText('dashboardPaperMeta', papers.length ? '含动态卷与只读归档' : '还没有保存的试卷');
             setText('dashboardMonthAdditions', formatCount(monthlyAdds));
             setText('dashboardMonthMeta', monthlyAdds ? '本月新增题目' : '本月暂无新增题目');
             renderTaskList(papers);
