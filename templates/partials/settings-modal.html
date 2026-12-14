@@ -1,0 +1,495 @@
+    <div id="settingsModal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="settingsModalTitle" class="fixed inset-0 glass-modal-overlay z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
+        <div class="glass-modal rounded-2xl w-full max-w-5xl p-6 transform scale-95 transition-transform duration-300 flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="flex justify-between items-center border-b border-slate-200/50 pb-3 shrink-0">
+                <h3 id="settingsModalTitle" class="font-bold text-base text-slate-800 flex items-center space-x-2">
+                    <i class="fa-solid fa-sliders text-brand-600"></i>
+                    <span>系统设置</span>
+                </h3>
+                <button type="button" data-modal-close onclick="closeSettingsModal()" aria-label="关闭系统设置" class="glass-btn w-11 h-11 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 transition-all aspect-square shrink-0">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="settingsForm" class="flex flex-col flex-1 overflow-hidden space-y-4" onsubmit="saveSettings(event)">
+                <!-- Settings Modal Tab Headers -->
+                <div class="flex items-center space-x-2 border-b border-slate-200/50 pb-1 shrink-0">
+                    <button type="button" onclick="switchSettingsTab('api')" id="btn-settings-api" class="px-4 py-2 border-b-2 border-brand-500 text-brand-600 font-semibold text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
+                        <i class="fa-solid fa-gears"></i>
+                        <span>API 接口设置</span>
+                    </button>
+                    <button type="button" onclick="switchSettingsTab('metadata')" id="btn-settings-metadata" class="px-4 py-2 border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
+                        <i class="fa-solid fa-tags"></i>
+                        <span>自定义维度配置</span>
+                    </button>
+                    <button type="button" onclick="switchSettingsTab('transfer')" id="btn-settings-transfer" class="min-h-[44px] px-4 py-2 border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
+                        <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
+                        <span>题库分享</span>
+                    </button>
+                    <button type="button" onclick="switchSettingsTab('about')" id="btn-settings-about" class="px-4 py-2 border-b-2 border-transparent text-slate-500 hover:text-slate-700 font-medium text-xs transition-all flex items-center space-x-1.5 focus:outline-none">
+                        <i class="fa-solid fa-circle-info"></i>
+                        <span>版本更新</span>
+                    </button>
+                </div>
+
+                <!-- Scrollable Settings Body -->
+                <div id="settingsScrollableBody" class="flex-1 overflow-y-auto pr-1 space-y-5 scrollbar-thin py-2">
+
+                <!-- API Keys & Models Tab Content -->
+                <div id="settings-tab-api" class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Column 1: API Keys -->
+                        <div class="space-y-4">
+                            <div class="border-b border-slate-200/60 pb-2">
+                                <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-2">
+                                    <i class="fa-solid fa-key text-brand-500"></i>
+                                    <span>API 接口密钥配置</span>
+                                </h4>
+                            </div>
+                            
+                            <!-- DeepSeek Key -->
+                            <div class="space-y-1">
+                                <label class="block text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                    <span>DeepSeek API Key (解题与多模态识图)</span>
+                                    <a href="https://platform.deepseek.com/" target="_blank" class="text-brand-500 hover:underline text-[10px]">获取 API Key</a>
+                                </label>
+                                <input type="password" id="settingsDeepseekKey" placeholder="输入您的 DEEPSEEK_API_KEY"
+                                       class="glass-input w-full px-3.5 py-2.5 rounded-xl text-xs font-mono">
+                            </div>
+
+                            <!-- SiliconFlow Key -->
+                            <div class="space-y-1">
+                                <label class="block text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                    <span>SiliconFlow API Key (硅基流动云端)</span>
+                                    <a href="https://cloud.siliconflow.cn/i/hkgjSWrg" target="_blank" class="text-brand-500 hover:underline text-[10px]">获取 API Key</a>
+                                </label>
+                                <input type="password" id="settingsSiliconflowKey" placeholder="输入您的 SILICONFLOW_API_KEY"
+                                       class="glass-input w-full px-3.5 py-2.5 rounded-xl text-xs font-mono">
+                            </div>
+
+                            <!-- Alibaba Bailian Key -->
+                            <div class="space-y-1">
+                                <label class="block text-xs font-semibold text-slate-500 flex items-center justify-between">
+                                    <span>Alibaba Bailian API Key (阿里百炼)</span>
+                                    <a href="https://bailian.console.aliyun.com/" target="_blank" class="text-brand-500 hover:underline text-[10px]">获取 API Key</a>
+                                </label>
+                                <input type="password" id="settingsAliBailianKey" placeholder="输入您的 ALI_BAILIAN_API_KEY"
+                                       class="glass-input w-full px-3.5 py-2.5 rounded-xl text-xs font-mono">
+                            </div>
+
+                            <!-- Zhongzhan A Keys -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500">
+                                        <span>中转站 A Key</span>
+                                    </label>
+                                    <input type="password" id="settingsZhongzhanGptKey" placeholder="ZHONGZHAN_GPT_API_KEY"
+                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500">中转站 A Base URL</label>
+                                    <input type="text" id="settingsZhongzhanGptBaseUrl" placeholder="https://api.openai.com/v1"
+                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+                                    <label for="settingsZhongzhanGptProtocol" class="block text-[11px] font-semibold text-slate-500">中转站 A API 协议</label>
+                                    <select id="settingsZhongzhanGptProtocol" class="glass-select w-full rounded-xl px-3 py-2 text-xs">
+                                        <option value="auto">按地址识别</option>
+                                        <option value="chat_completions">Chat Completions</option>
+                                        <option value="responses">Responses</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Zhongzhan B Keys -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500">
+                                        <span>中转站 B Key</span>
+                                    </label>
+                                    <input type="password" id="settingsZhongzhanClaudeKey" placeholder="ZHONGZHAN_CLAUDE_API_KEY"
+                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="block text-[11px] font-semibold text-slate-500">中转站 B Base URL</label>
+                                    <input type="text" id="settingsZhongzhanClaudeBaseUrl" placeholder="https://api.openai.com/v1"
+                                           class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+                                    <label for="settingsZhongzhanClaudeProtocol" class="block text-[11px] font-semibold text-slate-500">中转站 B API 协议</label>
+                                    <select id="settingsZhongzhanClaudeProtocol" class="glass-select w-full rounded-xl px-3 py-2 text-xs">
+                                        <option value="auto">按地址识别</option>
+                                        <option value="chat_completions">Chat Completions</option>
+                                        <option value="responses">Responses</option>
+                                    </select>
+                                </div>
+                                <div class="space-y-2">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <label for="settingsMineruToken" class="text-[11px] font-semibold text-slate-500">MinerU API Token</label>
+                                        <a href="https://mineru.net/" target="_blank" rel="noopener noreferrer" class="text-brand-500 hover:underline text-[10px]">MinerU 官网</a>
+                                    </div>
+                                    <input type="password" id="settingsMineruToken" placeholder="填写精准解析 API Token"
+                                           autocomplete="off" class="glass-input w-full px-3 py-2.5 rounded-xl text-xs font-mono">
+                                    <label for="settingsMineruPdfFigures" class="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                                        <input type="checkbox" id="settingsMineruPdfFigures" class="mt-0.5">
+                                        <span>PDF 配图优先用 MinerU</span>
+                                    </label>
+                                    <p class="text-[10px] text-slate-500">开启后，需要定位配图的智能图文任务会把原 PDF 送往 MinerU。
+                                        <a href="https://mineru.net/apiManage/docs" target="_blank" rel="noopener noreferrer" class="text-brand-500 hover:underline">API 文档</a>
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Column 2: Preferred Models & OCR -->
+                        <div class="space-y-4">
+                            <div class="border-b border-slate-200/60 pb-2">
+                                <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-2">
+                                    <i class="fa-solid fa-robot text-brand-500"></i>
+                                    <span>首选模型与识别设置</span>
+                                </h4>
+                            </div>
+
+                            <div class="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                                <!-- 1. AI 智能解题模型 -->
+                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
+                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">AI 智能解题模型 (PREFER_SOLVE_MODEL)</label>
+                                    <div class="flex items-center space-x-2">
+                                        <select id="solveModelProvider" aria-label="AI 解题模型供应商" onchange="onModelProviderChange('solve')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                            <option value="deepseek">DeepSeek</option>
+                                            <option value="siliconflow">硅基流动</option>
+                                            <option value="bailian">阿里百炼</option>
+                                            <option value="zhongzhan_gpt">中转站 A</option>
+                                            <option value="zhongzhan_claude">中转站 B</option>
+                                        </select>
+                                        <div id="solveModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                            <!-- Dynamic Load -->
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 2. 试卷智能拆解模型 -->
+                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
+                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">试卷智能拆解模型 (PREFER_PARSE_MODEL)</label>
+                                    <div class="flex items-center space-x-2">
+                                        <select id="parseModelProvider" aria-label="试卷拆解模型供应商" onchange="onModelProviderChange('parse')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                            <option value="deepseek">DeepSeek</option>
+                                            <option value="siliconflow">硅基流动</option>
+                                            <option value="bailian">阿里百炼</option>
+                                            <option value="zhongzhan_gpt">中转站 A</option>
+                                            <option value="zhongzhan_claude">中转站 B</option>
+                                        </select>
+                                        <div id="parseModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                            <!-- Dynamic Load -->
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 3. 题目智能分类模型 -->
+                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
+                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">题目智能分类模型 (PREFER_CLASSIFY_MODEL)</label>
+                                    <div class="flex items-center space-x-2">
+                                        <select id="classifyModelProvider" aria-label="题目分类模型供应商" onchange="onModelProviderChange('classify')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                            <option value="deepseek">DeepSeek</option>
+                                            <option value="siliconflow">硅基流动</option>
+                                            <option value="bailian">阿里百炼</option>
+                                            <option value="zhongzhan_gpt">中转站 A</option>
+                                            <option value="zhongzhan_claude">中转站 B</option>
+                                        </select>
+                                        <div id="classifyModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                            <!-- Dynamic Load -->
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-2 pt-1">
+                                        <label for="classifyQuality" class="text-[11px] text-slate-600 dark:text-slate-300">分类质量</label>
+                                        <select id="classifyQuality" class="glass-select flex-1 min-w-0 px-2 py-1.5 rounded-lg text-xs">
+                                            <option value="quick">快速（默认）</option>
+                                            <option value="precise">精细（按需提高预算）</option>
+                                        </select>
+                                    </div>
+                                    <p class="text-[10px] text-slate-500 dark:text-slate-400">精细模式可能更慢、用量更高；渠道支持时开启思考。只影响之后主动分类。</p>
+                                </div>
+
+                                <!-- 4. 默认公式识图模型 -->
+                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
+                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">默认公式识图模型 (DEFAULT_OCR_ENGINE)</label>
+                                    <div class="flex items-center space-x-2">
+                                        <select id="ocrModelProvider" aria-label="公式识图模型供应商" onchange="onModelProviderChange('ocr')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                            <option value="siliconflow">硅基流动</option>
+                                            <option value="deepseek">DeepSeek</option>
+                                            <option value="bailian">阿里百炼</option>
+                                            <option value="zhongzhan_gpt">中转站 A</option>
+                                            <option value="zhongzhan_claude">中转站 B</option>
+                                        </select>
+                                        <div id="ocrModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                            <!-- Dynamic Load -->
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 5. 高级 TikZ 绘图模型 -->
+                                <div class="p-3 glass-card rounded-xl space-y-1.5 shadow-sm">
+                                    <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-200">高级 TikZ 绘图模型 (PREFER_DRAW_MODEL)</label>
+                                    <div class="flex items-center space-x-2">
+                                        <select id="drawModelProvider" aria-label="TikZ 绘图模型供应商" onchange="onModelProviderChange('draw')" class="glass-select w-[92px] shrink-0 px-2 py-1.5 rounded-lg text-xs">
+                                            <option value="siliconflow">硅基流动</option>
+                                            <option value="bailian">阿里百炼</option>
+                                            <option value="zhongzhan_gpt">中转站 A</option>
+                                            <option value="zhongzhan_claude">中转站 B</option>
+                                            <option value="deepseek">DeepSeek</option>
+                                        </select>
+                                        <div id="drawModelValueContainer" class="flex-1 flex items-center space-x-1.5 min-w-0">
+                                            <!-- Dynamic Load -->
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- API Safety Note (Full Width Below Grid) -->
+                    <div class="p-3 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/60 text-[10px] text-amber-800 dark:text-amber-300 rounded-xl flex items-start space-x-2 leading-relaxed">
+                        <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
+                        <span>
+                            <strong>多模态与安全说明：</strong>
+                            所有 API 配置信息均保存在您的本地 <code>.env</code> 文件中。可选择 DeepSeek Flash、硅基流动或阿里百炼的多模态模型识别公式与图文。
+                        </span>
+                    </div>
+
+                    <!-- Process-lifetime AI usage (in-memory ledger) -->
+                    <div class="p-4 glass-card rounded-xl space-y-3 shadow-sm" id="aiUsagePanel" aria-live="polite">
+                        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <h4 class="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center space-x-2">
+                                    <i class="fa-solid fa-chart-column text-brand-500"></i>
+                                    <span>本次启动累计模型用量</span>
+                                </h4>
+                                <p class="text-[10px] text-slate-400 mt-0.5">含已完成与已释放的文档任务；重启服务后重新统计，不保存题目原文。</p>
+                            </div>
+                            <button type="button" onclick="refreshAiUsagePanel()" class="glass-btn min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] text-brand-600 font-medium flex items-center space-x-1.5 self-start">
+                                <i class="fa-solid fa-rotate text-[10px]" id="aiUsageRefreshIcon"></i>
+                                <span>刷新用量</span>
+                            </button>
+                        </div>
+                        <div id="aiUsageStats" class="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                            <div class="p-2 rounded-lg bg-slate-50/80 dark:bg-slate-800/60">调用次数<strong id="aiUsageCalls" class="block text-sm text-slate-800 dark:text-white font-mono">—</strong></div>
+                            <div class="p-2 rounded-lg bg-slate-50/80 dark:bg-slate-800/60">失败调用<strong id="aiUsageFailed" class="block text-sm text-slate-800 dark:text-white font-mono">—</strong></div>
+                            <div class="p-2 rounded-lg bg-slate-50/80 dark:bg-slate-800/60">输入 Token<strong id="aiUsagePrompt" class="block text-sm text-slate-800 dark:text-white font-mono">—</strong></div>
+                            <div class="p-2 rounded-lg bg-slate-50/80 dark:bg-slate-800/60">输出 Token<strong id="aiUsageCompletion" class="block text-sm text-slate-800 dark:text-white font-mono">—</strong></div>
+                        </div>
+                        <p id="aiUsageDetail" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">正在读取累计用量…</p>
+                        <p id="aiUsageStages" class="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed"></p>
+                    </div>
+                </div>
+                <!-- End of settings-tab-api -->
+
+                <!-- Metadata Tab Content (JSON Editor) -->
+                <div id="settings-tab-metadata" class="hidden space-y-4">
+                    <div class="flex flex-col items-start gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div>
+                            <h4 class="text-xs font-bold text-slate-700 flex items-center space-x-2">
+                                <i class="fa-solid fa-code text-brand-500"></i>
+                                <span>自定义维度 JSON 配置编辑器</span>
+                            </h4>
+                            <p class="text-[10px] text-slate-400 mt-0.5">可在此处编辑自定义的题型、难度等级（含颜色）以及层级教学大纲树状结构。</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-[10px] font-bold text-slate-400">预设模板一键载入：</span>
+                            <button type="button" onclick="resetMetadataToDefault('A')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学人教A版大纲">
+                                <i class="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>人教A版</span>
+                            </button>
+                            <button type="button" onclick="resetMetadataToDefault('B')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学人教B版大纲">
+                                <i class="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>人教B版</span>
+                            </button>
+                            <button type="button" onclick="resetMetadataToDefault('S')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学苏教版大纲">
+                                <i class="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>苏教版</span>
+                            </button>
+                            <button type="button" onclick="resetMetadataToDefault('H')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学沪教版大纲">
+                                <i class="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>沪教版</span>
+                            </button>
+                            <button type="button" onclick="resetMetadataToDefault('N')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学北师大版大纲">
+                                <i class="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>北师大版</span>
+                            </button>
+                            <button type="button" onclick="resetMetadataToDefault('X')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[10px] text-brand-600 hover:text-brand-700 font-medium flex items-center space-x-1" title="载入高中数学湘教版大纲">
+                                <i class="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>湘教版</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="relative">
+                        <textarea id="settingsMetadataJson" 
+                                  class="w-full h-[320px] p-4 bg-slate-900 text-slate-100 rounded-xl text-xs font-mono border border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/30 whitespace-pre scrollbar-thin selection:bg-indigo-600 selection:text-white"
+                                  placeholder="正在读取元数据配置..."></textarea>
+                    </div>
+                    
+                    <div class="bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 rounded-xl p-3 text-[10px] text-amber-800 dark:text-amber-300 space-y-1">
+                        <p class="font-bold flex items-center space-x-1"><i class="fa-solid fa-circle-info"></i><span>配置说明：</span></p>
+                        <p>1. <strong>question_types</strong>: 题型列表。例如：<code>{"value": "single_choice", "label": "单选题"}</code>。</p>
+                        <p>2. <strong>difficulties</strong>: 难度等级列表。必须包含 value, label 和 color 属性。color 使用 Tailwind CSS 类名控制徽章样式。</p>
+                        <p>3. <strong>curriculum</strong>: 树状大纲目录结构。格式为：<code>"学段名称": {"章节名称": ["知识点/小节1", "知识点/小节2"]}</code>。修改并保存后，AI 智能分类与试卷智能拆解将立刻感知并应用新大纲！</p>
+                        <p>4. <strong>curriculum_version</strong>: 当前教材版本编码（A 人教A、B 人教B、S 苏教、H 沪教、N 北师大、X 湘教）。编辑目录名称时保留此项；切换教材请载入对应预设。</p>
+                    </div>
+                </div>
+                <!-- End of settings-tab-metadata -->
+
+                <!-- Library sharing uses its own actions and never submits API settings. -->
+                <div id="settings-tab-transfer" class="hidden" aria-busy="false">
+                    <div class="mb-transfer-pane-header">
+                        <div class="mb-transfer-pane-tabs" role="group" aria-label="题库分享操作">
+                            <button type="button" id="libraryTransferExportTab" class="glass-btn" aria-pressed="true" aria-controls="libraryExportPanel" onclick="switchLibraryTransferPane('export')"><i class="fa-solid fa-file-export" aria-hidden="true"></i><span>导出选题</span></button>
+                            <button type="button" id="libraryTransferImportTab" class="glass-btn" aria-pressed="false" aria-controls="libraryImportPanel" onclick="switchLibraryTransferPane('import')"><i class="fa-solid fa-file-import" aria-hidden="true"></i><span>导入分享包</span></button>
+                        </div>
+                        <p class="mb-transfer-pane-help">分享包保留题目、配图、解析与分类。</p>
+                    </div>
+                    <fieldset id="libraryTransferControls" class="min-w-0">
+                        <section id="libraryExportPanel" class="mb-transfer-export-panel" aria-label="导出选题">
+                            <div class="mb-transfer-filter-row">
+                            <div class="mb-transfer-search">
+                                <label class="mb-transfer-input-label">来源
+                                    <input id="libraryExportSource" type="search" oninput="changeLibraryExportFilters(true)" class="glass-input" placeholder="如：新高掌、赵礼显、高考" aria-label="按来源关键词筛选题目">
+                                </label>
+                                <label class="mb-transfer-input-label">关键词
+                                    <input id="libraryExportSearch" type="search" oninput="changeLibraryExportFilters(true)" class="glass-input" placeholder="题干、解析或标签" aria-label="按关键词搜索要导出的题目">
+                                </label>
+                            </div>
+                            <details id="libraryExportMoreFilters" class="mb-transfer-more" ontoggle="if(this.open) prepareLibraryExportFilters()">
+                                <summary><i class="fa-solid fa-filter" aria-hidden="true"></i><span>更多筛选</span><span id="libraryExportFilterSummary" class="text-slate-400"></span></summary>
+                                <div class="mb-transfer-more-panel">
+                                <div class="mb-transfer-location">
+                                    <label class="mb-transfer-input-label">教材册次<select id="libraryExportCompulsory" class="glass-select" onchange="changeLibraryExportLocation('compulsory')"><option value="">全部册次</option></select></label>
+                                    <label class="mb-transfer-input-label">章节<select id="libraryExportChapter" class="glass-select" onchange="changeLibraryExportLocation('chapter')"><option value="">全部章节</option></select></label>
+                                    <label class="mb-transfer-input-label">教材小节<select id="libraryExportKnowledge" class="glass-select" onchange="changeLibraryExportFilters()"><option value="">全部小节</option></select></label>
+                                </div>
+                                <div class="mb-transfer-point-heading"><span>考查知识点</span><div id="libraryExportPointsSelected" class="mb-transfer-point-selected"></div></div>
+                                <details id="libraryExportPointPicker" class="mb-transfer-point-picker">
+                                    <summary>选择知识点</summary>
+                                    <div class="mb-transfer-point-search"><input id="libraryExportPointSearch" type="search" class="glass-input" oninput="searchLibraryExportPoints()" placeholder="搜索名称；精确编码用 #1230" aria-label="搜索分享筛选的知识点"><button id="libraryExportPointScope" type="button" class="glass-btn" onclick="toggleLibraryExportPointScope()" aria-pressed="false">本节推荐</button></div>
+                                    <div id="libraryExportPointOptions" class="mb-transfer-point-options"></div>
+                                    <div class="mb-transfer-point-pager"><span id="libraryExportPointInfo" role="status"></span><button type="button" id="libraryExportPointPrev" class="glass-btn" onclick="pageLibraryExportPoints(-1)" aria-label="上一组知识点">上一组</button><button type="button" id="libraryExportPointNext" class="glass-btn" onclick="pageLibraryExportPoints(1)" aria-label="下一组知识点">下一组</button></div>
+                                    <label class="mb-transfer-point-mode" for="libraryExportPointMode">所选知识点<select id="libraryExportPointMode" class="glass-select" onchange="changeLibraryExportFilters()"><option value="any">包含任意一个</option><option value="all">同时包含全部</option></select></label>
+                                    <p class="text-[11px] text-slate-400 leading-relaxed">匹配主要考查知识点，并同时满足教材位置条件。</p>
+                                </details>
+                                </div>
+                            </details>
+                            </div>
+                            <div class="mb-transfer-toolbar">
+                                <div class="mb-transfer-view-tabs" role="group" aria-label="题目列表视图"><button type="button" id="libraryExportResultsViewBtn" class="glass-btn" aria-pressed="true" onclick="setLibraryExportView('results')">筛选结果</button><button type="button" id="libraryExportSelectedViewBtn" class="glass-btn" aria-pressed="false" onclick="setLibraryExportView('selected')">已选 (0)</button></div>
+                                <span id="libraryExportCount" class="mb-transfer-count" role="status" aria-live="polite">已选 0 题</span>
+                                <div class="mb-transfer-selection-tools"><button type="button" id="libraryExportSelectPageBtn" class="glass-btn" onclick="selectLibraryExportPage()">全选本页</button><button type="button" id="libraryExportSelectAllBtn" class="glass-btn" onclick="selectAllLibraryExportResults()">全选筛选结果</button><button type="button" id="libraryExportClearBtn" class="glass-btn" onclick="clearLibraryExportSelection()">清空已选</button></div>
+                            </div>
+                            <p id="libraryExportListMessage" class="mb-transfer-list-message" role="status" aria-live="polite">正在读取题目…</p>
+                            <div id="libraryExportMissing" hidden class="mb-transfer-missing" role="alert"><span id="libraryExportMissingText"></span><button type="button" class="glass-btn" onclick="removeMissingLibraryExportQuestions()">移除这些已删除题目</button></div>
+                            <div id="libraryExportList" class="mb-transfer-list" aria-label="可勾选的分享题目" aria-busy="false"></div>
+                            <div class="mb-transfer-footer">
+                                <div class="mb-transfer-pager"><button type="button" id="libraryExportPrevBtn" class="glass-btn" onclick="pageLibraryExportQuestions(-1)" aria-label="上一页题目">上一页</button><span id="libraryExportPageLabel" class="text-xs text-slate-500">1 / 1</span><button type="button" id="libraryExportNextBtn" class="glass-btn" onclick="pageLibraryExportQuestions(1)" aria-label="下一页题目">下一页</button></div>
+                                <button type="button" id="libraryExportBtn" onclick="exportLibraryTransfer()" disabled class="glass-btn-primary min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50"><i class="fa-solid fa-download mr-1.5" aria-hidden="true"></i><span>导出 0 题 · ZIP 分享包</span></button>
+                            </div>
+                            <p id="libraryExportSelectionNote" class="mb-transfer-selection-note">勾选后导出；切换筛选会保留已选题目。</p>
+                        </section>
+                        <section id="libraryImportPanel" hidden class="mb-transfer-import" aria-label="导入分享包">
+                            <div class="mb-transfer-import-heading"><i class="fa-solid fa-box-archive" aria-hidden="true"></i><h4>将分享包加入我的题库</h4></div>
+                            <p id="libraryImportHelp" class="mb-transfer-import-help">选择 MathBank 导出的 ZIP 分享包，自动导入题目、配图、解析与分类。每道题分配新 ID，同名图片安全改名。</p>
+                            <div class="mb-transfer-file-picker">
+                                <label for="libraryImportFile">选择题库分享包</label>
+                                <input id="libraryImportFile" type="file" accept=".zip,application/zip" onchange="onLibraryImportFileChange()" aria-describedby="libraryImportHelp libraryImportRepeatNote" class="block min-h-[44px] w-full min-w-0 text-xs text-slate-600 dark:text-slate-300">
+                            </div>
+                            <p id="libraryImportRepeatNote" class="mb-transfer-import-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>同一份 ZIP 已导入时会提示确认，即使文件改了名。确认后追加包内全部题目，跳过逐题查重。写入前会自动备份，旧题缺图会记录并提示。</span></p>
+                            <div id="libraryImportRepeatLabel" class="hidden mb-transfer-repeat flex-wrap">
+                                <label class="flex items-center gap-2 min-h-[44px]"><input id="libraryImportRepeatConfirm" type="checkbox" onchange="if (this.checked) decideLibraryImportConfirmation(true)"><span>勾选即继续导入，再次新增包内全部题目</span></label>
+                                <button id="libraryImportRepeatCancel" type="button" class="glass-btn min-h-[44px]" onclick="decideLibraryImportConfirmation(false)">取消本次导入</button>
+                            </div>
+                            <button type="button" id="libraryImportBtn" onclick="importLibraryTransfer()" disabled class="glass-btn-primary min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50 disabled:cursor-wait"><i class="fa-solid fa-upload mr-1.5" aria-hidden="true"></i><span>批量导入</span></button>
+                        </section>
+                    </fieldset>
+                    <div id="libraryTransferStatus" role="status" aria-live="polite" aria-atomic="true" class="hidden rounded-xl border border-slate-200/80 dark:border-slate-700 p-3 text-xs text-slate-700 dark:text-slate-200 space-y-2 break-words">
+                        <p class="leading-relaxed"><i id="libraryTransferSpinner" class="hidden fa-solid fa-circle-notch fa-spin mr-1.5" aria-hidden="true"></i><span id="libraryTransferMessage"></span></p>
+                        <progress id="libraryTransferProgress" class="hidden mb-transfer-progress" aria-label="当前阶段进度"></progress>
+                        <p id="libraryTransferTaskInfo" class="hidden text-[11px] text-slate-500 dark:text-slate-400"></p>
+                        <p id="libraryTransferBackup" class="hidden text-[11px] text-slate-500 dark:text-slate-400"></p>
+                        <p id="libraryTransferWarnings" class="hidden text-xs leading-relaxed whitespace-pre-line text-amber-700 dark:text-amber-300"></p>
+                        <div class="mb-transfer-task-actions">
+                            <button type="button" id="libraryTransferReconnect" class="hidden glass-btn" onclick="reconnectLibraryTransfer()">重新连接，查询原任务</button>
+                            <a id="libraryTransferDownload" class="hidden glass-btn" download>下载 ZIP 分享包</a>
+                            <button type="button" id="libraryTransferResolve" class="hidden glass-btn" onclick="resolveLibraryTransferTask()">已核实题库，结束任务记录</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- About & Version Update Tab Content -->
+                <div id="settings-tab-about" class="space-y-4 hidden">
+                    <div class="flex items-center space-x-4 p-4 rounded-2xl bg-gradient-to-r from-brand-50/60 to-indigo-50/60 dark:from-brand-500/10 dark:to-indigo-500/10 border border-brand-200/60 dark:border-brand-500/20">
+                        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center text-2xl shadow-md shrink-0">
+                            <i class="fa-solid fa-cube"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center space-x-2">
+                                <h4 class="font-bold text-base text-slate-800 dark:text-white">MathBank 本地数学题库系统</h4>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-600 text-white" id="aboutCurrentVersionBadge">v2.0.1</span>
+                            </div>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">本地轻量化数学题库</p>
+                        </div>
+                    </div>
+
+                    <!-- Update Status Card -->
+                    <div class="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 bg-white/70 dark:bg-slate-800/60 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-0.5">
+                                <span class="font-bold text-xs text-slate-700 dark:text-slate-200 flex items-center space-x-1.5">
+                                    <i class="fa-solid fa-arrows-rotate text-brand-500"></i>
+                                    <span>版本更新检查</span>
+                                </span>
+                                <p class="text-[11px] text-slate-400" id="aboutUpdateStatusText">点击右侧按钮立即检查 GitHub Release 更新</p>
+                            </div>
+                            <div class="flex items-center space-x-2 shrink-0">
+                                <button type="button" onclick="checkAppUpdateManually(true)" id="btnCheckUpdateManual" class="px-3 py-1.5 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-600 dark:bg-brand-500/20 dark:text-brand-200 font-bold text-xs transition-all active:scale-95 flex items-center space-x-1.5">
+                                    <i class="fa-solid fa-rotate text-[11px]" id="checkUpdateSpinIcon"></i>
+                                    <span>立即检查更新</span>
+                                </button>
+                                <button type="button" onclick="previewUpdateModalDemo()" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-xs transition-all active:scale-95 flex items-center space-x-1.5" title="查看新版本更新公告与下载信息">
+                                    <i class="fa-solid fa-eye text-[11px]"></i>
+                                    <span>新版本信息</span>
+                                </button>
+                                <button type="button" onclick="toggleIgnoreCurrentVersionFromSettings()" id="btnToggleIgnoreVersion" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 font-medium text-xs transition-all active:scale-95 flex items-center space-x-1.5 hidden" title="忽略当前版本的更新提醒">
+                                    <i class="fa-solid fa-bell-slash text-[11px]" id="iconToggleIgnore"></i>
+                                    <span id="textToggleIgnore">忽略此版本</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Ignored version tip & reset -->
+                        <div id="ignoredVersionRow" class="text-[11px] text-slate-400 dark:text-slate-500 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700/60 hidden">
+                            <span id="ignoredVersionText">您已忽略了某个版本的更新提醒。</span>
+                            <button type="button" onclick="clearIgnoredVersion()" class="text-brand-600 dark:text-brand-500 hover:underline font-medium cursor-pointer">恢复该版本提醒</button>
+                        </div>
+                    </div>
+
+                    <!-- Links & Environmental Details -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <a href="https://github.com/JudgePeach/math-question-bank" target="_blank" class="p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 hover:border-brand-500/50 hover:bg-slate-50/50 dark:hover:bg-slate-800 transition-all flex items-center justify-between group">
+                            <div class="flex items-center space-x-2 text-slate-700 dark:text-slate-300">
+                                <i class="fa-brands fa-github text-base"></i>
+                                <span class="font-medium">GitHub 开源主页</span>
+                            </div>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400 group-hover:text-brand-500"></i>
+                        </a>
+                        <a href="https://github.com/JudgePeach/math-question-bank/releases" target="_blank" class="p-3 rounded-xl border border-slate-200/70 dark:border-slate-700/70 hover:border-brand-500/50 hover:bg-slate-50/50 dark:hover:bg-slate-800 transition-all flex items-center justify-between group">
+                            <div class="flex items-center space-x-2 text-slate-700 dark:text-slate-300">
+                                <i class="fa-solid fa-tags text-base text-brand-500"></i>
+                                <span class="font-medium">Releases 发布页面</span>
+                            </div>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400 group-hover:text-brand-500"></i>
+                        </a>
+                    </div>
+                </div>
+                <!-- End of settings-tab-about -->
+                </div>
+                <!-- End of Scrollable Settings Body -->
+
+                <div class="flex justify-end space-x-2 pt-2 border-t border-slate-200/50 shrink-0">
+                    <button type="button" onclick="closeSettingsModal()" class="glass-btn min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium text-slate-500">关闭</button>
+                    <button type="submit" id="btnSettingsSave" class="glass-btn-primary px-5 py-2 rounded-xl font-medium text-xs">保存配置</button>
+                </div>
+            </form>
+        </div>
+    </div>

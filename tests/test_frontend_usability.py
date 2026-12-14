@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from frontend_timeout_helpers import FRONTEND_TIMEOUTS
-from frontend_sources import import_files, read_editor_source, read_import_source, read_paper_source
+from frontend_sources import import_files, read_editor_source, read_import_source, read_index_source, read_paper_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +48,7 @@ class _ElementIndex(HTMLParser):
 
 def _index_elements() -> dict[str, dict[str, str | None]]:
     parser = _ElementIndex()
-    parser.feed(_read(INDEX_PATH))
+    parser.feed(read_index_source())
     return parser.by_id
 
 

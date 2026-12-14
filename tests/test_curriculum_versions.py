@@ -19,6 +19,7 @@ from mathbank.curriculums import (CURRICULUM_NAMES, build_default_metadata, get_
 from mathbank.database import (Question, QuestionCurriculum, KnowledgePoint, KnowledgePointCurriculum,
                                QuestionKnowledgePoint)
 from mathbank.sub_knowledge import detect_curriculum_version, resolve_active_version
+from frontend_sources import read_index_source
 
 
 VERSIONS = ("A", "B", "S", "H", "N", "X")
@@ -661,7 +662,7 @@ async function fetch(url){requests.push(url);const code=url.split('/').pop();ret
 """
     result = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    html = (root / "static/index.html").read_text(encoding="utf-8")
+    html = read_index_source()
     for code in VERSIONS:
         assert f"resetMetadataToDefault('{code}')" in html
 

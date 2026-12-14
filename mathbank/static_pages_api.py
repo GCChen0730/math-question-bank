@@ -24,9 +24,17 @@ def read_index():
     if _host.os.path.exists(index_path):
         with open(index_path, 'r', encoding='utf-8') as f:
             html_content = f.read()
+        partials_dir = _host.STATIC_DIR.parent / 'templates' / 'partials'
+        for partial_name in ('settings-modal', 'stats-modal'):
+            marker = f'<!-- INCLUDE:{partial_name} -->'
+            partial_path = partials_dir / f'{partial_name}.html'
+            if marker in html_content and partial_path.exists():
+                html_content = html_content.replace(
+                    marker, partial_path.read_text(encoding='utf-8')
+                )
         qa_enabled = community_qa_enabled()
         html_content = render_qa_visibility(html_content, enabled=qa_enabled)
-        js_files = ['api.js', 'editor.js', 'ocr.js', 'import.js', 'document-import-session.js', 'document-import-queue.js', 'paper.js', 'dashboard.js', 'workspace.js', 'qa-data.js', 'qa.js']
+        js_files = sorted(path.name for path in _host.STATIC_JS_DIR.glob('*.js'))
         for js in js_files:
             js_path = str(_host.STATIC_JS_DIR / js)
             mtime = int(_host.os.path.getmtime(js_path)) if _host.os.path.exists(js_path) else 0

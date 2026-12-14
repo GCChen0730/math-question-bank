@@ -23,6 +23,16 @@ def _read(path):
     return Path(path).read_text(encoding="utf-8")
 
 
+def read_index_source():
+    html = _read(ROOT / "static" / "index.html")
+    for name in ("settings-modal", "stats-modal"):
+        marker = f"<!-- INCLUDE:{name} -->"
+        partial = ROOT / "templates" / "partials" / f"{name}.html"
+        if marker in html and partial.exists():
+            html = html.replace(marker, _read(partial))
+    return html
+
+
 def read_import_source():
     return "\n".join(_read(path) for path in import_files())
 
