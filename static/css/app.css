@@ -5401,7 +5401,7 @@ button[aria-disabled="true"]:hover,
     overflow-wrap: anywhere;
 }
 .dashboard-stat-card-warning strong { color: var(--review-ink); }
-.dashboard-stat-card small, .dashboard-task-card-heading span, .dashboard-activity-item small {
+.dashboard-stat-card small, .dashboard-task-card-heading span {
     color: var(--text-secondary);
     font-size: 0.75rem;
     line-height: 1.5;
@@ -5457,7 +5457,7 @@ button[aria-disabled="true"]:hover,
 .dashboard-side-column .ui-state { min-height: 0; padding: 20px 8px; }
 .dashboard-task-panel .dashboard-link-action { display: block; margin-left: auto; }
 .dashboard-overview-panel .dashboard-panel-heading { margin-bottom: 6px; }
-.dashboard-panel-heading, .dashboard-task-card-heading, .dashboard-activity-item {
+.dashboard-panel-heading, .dashboard-task-card-heading {
     display: flex;
     align-items: center;
     gap: 1rem;
@@ -5471,22 +5471,22 @@ button[aria-disabled="true"]:hover,
     letter-spacing: -0.025em;
     color: var(--text-primary);
 }
-.dashboard-task-list, .dashboard-quick-actions, .dashboard-activity-list {
+.dashboard-task-list, .dashboard-quick-actions {
     border-top: 1px solid var(--text-primary);
 }
-.dashboard-task-card, .dashboard-quick-actions button, .dashboard-activity-item {
+.dashboard-task-card, .dashboard-quick-actions button {
     border-bottom: 1px solid var(--workspace-border);
 }
 .dashboard-task-card { padding-block: 0.85rem; }
-.dashboard-task-card-heading > div, .dashboard-activity-item > div { min-width: 0; }
-.dashboard-task-card-heading strong, .dashboard-activity-item strong {
+.dashboard-task-card-heading > div { min-width: 0; }
+.dashboard-task-card-heading strong {
     display: block;
     color: var(--text-primary);
     overflow-wrap: anywhere;
     font-weight: 650;
 }
 .dashboard-task-card-heading strong { font-size: 1.06rem; }
-.dashboard-task-card-heading span, .dashboard-activity-item small { display: block; margin-top: 0.2rem; }
+.dashboard-task-card-heading span { display: block; margin-top: 0.2rem; }
 .dashboard-link-action, .dashboard-task-resume {
     min-height: 44px;
     flex-shrink: 0;
@@ -5518,9 +5518,6 @@ button[aria-disabled="true"]:hover,
 }
 .dashboard-quick-actions i { color: var(--action-ink); }
 .dashboard-task-resume:hover, .dashboard-quick-actions button:hover { background: var(--surface-hover); }
-.dashboard-activity-item { gap: 0.8rem; padding-block: 0.7rem; }
-.dashboard-activity-icon { flex: 0 0 1.1rem; text-align: center; color: var(--action-ink); }
-.dashboard-activity-item strong { font-size: 0.875rem; }
 .dashboard-state-action { margin-top: 0.25rem; }
 .dashboard-shell .ui-state-empty .ui-state-action {
     color: var(--action-ink);
@@ -6516,14 +6513,12 @@ html.dark .glass-tab-item.active {
     .dashboard-stat-card strong { font-size: clamp(30px, 3vw, 42px); }
     .dashboard-stat-label { color: var(--text-secondary); }
     .dashboard-panel-heading h2 { font-size: 19px; }
-    .dashboard-task-list, .dashboard-quick-actions, .dashboard-activity-list { border-color: var(--workspace-border); }
-    .dashboard-task-list > :last-child, .dashboard-quick-actions button:last-child, .dashboard-activity-list > :last-child { border-bottom: none; }
+    .dashboard-task-list, .dashboard-quick-actions { border-color: var(--workspace-border); }
+    .dashboard-task-list > :last-child, .dashboard-quick-actions button:last-child { border-bottom: none; }
     .dashboard-quick-actions button { padding: 12px 8px; justify-content: flex-start; gap: 12px; }
     .dashboard-quick-actions i { order: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--accent-soft); }
     .dashboard-quick-actions button::after { content: '›'; margin-left: auto; font-size: 20px; color: var(--text-tertiary); }
     .dashboard-quick-actions button:hover, .dashboard-task-resume:hover { background: var(--accent-soft); color: var(--action-ink); }
-    .dashboard-activity-item strong { line-height: 1.5; }
-    .dashboard-activity-icon { align-self: flex-start; padding-top: 3px; }
     .dashboard-shell .ui-state-empty .ui-state-action, #paperQuestionStream .paper-cart-action:not(.is-selected),
     .saved-paper-card .saved-paper-load-action, #paperCanvasSection button[onclick="savePaperToDb()"] {
         background: var(--action-fill); border-color: var(--action-fill); color: var(--action-on-fill);

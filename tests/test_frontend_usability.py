@@ -1460,7 +1460,6 @@ def test_dashboard_workspace_reuses_read_only_metrics_and_existing_workflows():
         "dashboardPaperCount",
         "dashboardMonthAdditions",
         "dashboardTaskList",
-        "dashboardActivityList",
     ):
         assert element_id in elements
 
@@ -1489,18 +1488,17 @@ def test_dashboard_workspace_reuses_read_only_metrics_and_existing_workflows():
     assert "classList.remove('init-ws-dashboard', 'init-ws-paper')" in workspace_source
 
 
-def test_dashboard_primary_actions_above_metrics_and_independent_recent_panels():
+def test_dashboard_primary_actions_above_metrics_and_single_recent_panel():
     source = _read(INDEX_PATH).split('<!-- Workspace 0:', 1)[1].split('<!-- End of Teaching', 1)[0]
     left, right = source.split('<aside class="dashboard-side-column"', 1)
     assert left.index('dashboardQuickTitle') < left.index('dashboardOverviewTitle')
     assert left.count('<article class="dashboard-stat-card ') == 4
     assert 'openStatsModal()' in left
     panels = re.findall(r'<details class="dashboard-([a-z]+)-panel" open>(.*?)</details>', right, re.S)
-    assert [name for name, _ in panels] == ['activity', 'task']
-    for (_, body), target in zip(panels, ['dashboardActivityList', 'dashboardTaskList']):
-        title, content = body.split('</summary>')
-        assert '<summary>' in title and '<button' not in title and target in content
-    assert 'openSavedPapersModal()' in panels[1][1]
+    assert [name for name, _ in panels] == ['task']
+    title, content = panels[0][1].split('</summary>')
+    assert '<summary>' in title and '<button' not in title and 'dashboardTaskList' in content
+    assert 'openSavedPapersModal()' in content and 'dashboardActivityList' not in source
 
 
 def test_dashboard_monthly_counts_follow_backend_beijing_dates():
@@ -1548,13 +1546,17 @@ const cases = [
         ok: true,
         json: async () => url === '/api/stats'
           ? {status:'success', total_count:19, daily_adds:dailyAdds}
-          : {status:'success', data:[]}
+          : {status:'success', data:Array.from({length:8}, (_,i)=>({id:i+1,title:'试卷'+i,archived:i===0}))}
       })
     });
     vm.runInContext(source, context);
     await context.window.loadDashboardData();
     assert.equal(nodes.get('dashboardMonthAdditions').textContent, String(expected), instant);
-    assert.ok(nodes.get('dashboardActivityList').innerHTML.includes(`本月新增题目 ${expected} 道`), instant);
+    assert.equal(nodes.has('dashboardActivityList'), false);
+    const recent=nodes.get('dashboardTaskList').innerHTML;
+    assert.equal((recent.match(/<article/g)||[]).length, 6);
+    assert.equal((recent.match(/试卷0/g)||[]).length, 1);
+    assert.ok(recent.includes('查看归档') && recent.includes('继续编辑') && !recent.includes('本月新增'));
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''

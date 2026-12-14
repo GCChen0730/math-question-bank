@@ -55,7 +55,7 @@
         const container = document.getElementById('dashboardTaskList');
         if (!container) return;
 
-        const recentPapers = Array.isArray(papers) ? papers.slice(0, 3) : [];
+        const recentPapers = Array.isArray(papers) ? papers.slice(0, 6) : [];
         if (recentPapers.length === 0) {
             container.innerHTML = `
                 <div class="ui-state ui-state-empty">
@@ -88,67 +88,24 @@
         }).join('');
     }
 
-    function renderActivity(papers, stats) {
-        const container = document.getElementById('dashboardActivityList');
-        if (!container) return;
-
-        const activities = [];
-        const monthlyAdds = monthAdditionCount(stats && stats.daily_adds);
-        if (monthlyAdds > 0) {
-            activities.push({
-                icon: 'fa-database',
-                title: `本月新增题目 ${formatCount(monthlyAdds)} 道`,
-                meta: '题库统计'
-            });
-        }
-        (Array.isArray(papers) ? papers : []).slice(0, 3).forEach((paper) => {
-            activities.push({
-                icon: 'fa-file-lines',
-                title: `保存试卷 · ${paper && paper.title ? paper.title : '未命名试卷'}`,
-                meta: formatDate(paper && paper.created_at)
-            });
-        });
-
-        if (activities.length === 0) {
-            container.innerHTML = `
-                <div class="ui-state ui-state-empty">
-                    <span class="ui-state-icon" aria-hidden="true"><i class="fa-regular fa-clock"></i></span>
-                    <span class="ui-state-description">暂无最近动态，完成一次导入或保存试卷后会显示在这里。</span>
-                </div>`;
-            return;
-        }
-
-        container.innerHTML = activities.slice(0, 4).map((activity) => `
-            <div class="dashboard-activity-item">
-                <span class="dashboard-activity-icon" aria-hidden="true"><i class="fa-solid ${escapeText(activity.icon)}"></i></span>
-                <div><strong>${escapeText(activity.title)}</strong><small>${escapeText(activity.meta)}</small></div>
-            </div>`).join('');
-    }
-
-    function renderDashboardError(message) {
+    function renderDashboardError(container, message) {
         const safeMessage = escapeText(message || '后台数据暂时不可用');
-        ['dashboardTaskList', 'dashboardActivityList'].forEach((id) => {
-            const container = document.getElementById(id);
-            if (!container) return;
-            container.innerHTML = `
-                <div class="ui-state ui-state-error">
-                    <span class="ui-state-icon" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation"></i></span>
-                    <strong class="ui-state-title">工作台数据加载失败</strong>
-                    <span class="ui-state-description">${safeMessage}</span>
-                    <button type="button" class="ui-state-action dashboard-state-action" onclick="loadDashboardData()">
-                        <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>重新加载</span>
-                    </button>
-                </div>`;
-        });
+        container.innerHTML = `
+            <div class="ui-state ui-state-error">
+                <span class="ui-state-icon" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                <strong class="ui-state-title">工作台数据加载失败</strong>
+                <span class="ui-state-description">${safeMessage}</span>
+                <button type="button" class="ui-state-action dashboard-state-action" onclick="loadDashboardData()">
+                    <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><span>重新加载</span>
+                </button>
+            </div>`;
     }
 
     async function loadDashboardData() {
         const taskContainer = document.getElementById('dashboardTaskList');
-        const activityContainer = document.getElementById('dashboardActivityList');
-        if (!taskContainer || !activityContainer) return;
+        if (!taskContainer) return;
 
         taskContainer.setAttribute('aria-busy', 'true');
-        activityContainer.setAttribute('aria-busy', 'true');
         try {
             const [statsResponse, papersResponse] = await Promise.all([
                 fetch('/api/stats'),
@@ -177,13 +134,11 @@
             setText('dashboardMonthAdditions', formatCount(monthlyAdds));
             setText('dashboardMonthMeta', monthlyAdds ? '本月新增题目' : '本月暂无新增题目');
             renderTaskList(papers);
-            renderActivity(papers, stats);
         } catch (error) {
             console.error('加载工作台数据失败:', error);
-            renderDashboardError(error && error.message);
+            renderDashboardError(taskContainer, error && error.message);
         } finally {
             taskContainer.removeAttribute('aria-busy');
-            activityContainer.removeAttribute('aria-busy');
         }
     }
 
